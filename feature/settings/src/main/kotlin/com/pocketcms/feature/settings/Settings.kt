@@ -30,6 +30,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketcms.core.designsystem.LoadingState
 import com.pocketcms.core.designsystem.SectionCard
 import com.pocketcms.domain.model.AppSettings
+import com.pocketcms.domain.model.GithubAppConfig
 import com.pocketcms.domain.model.ThemeMode
 import com.pocketcms.domain.repository.SettingsRepository
 import com.pocketcms.domain.usecase.isPlausibleClientId
@@ -40,7 +41,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class SettingsViewModel @Inject constructor(private val repository: SettingsRepository) : ViewModel() {
+class SettingsViewModel @Inject constructor(
+    private val repository: SettingsRepository,
+    config: GithubAppConfig,
+) : ViewModel() {
+    val needsClientId = config.clientId.isEmpty()
+
     val state = repository.settings
         .stateIn<AppSettings?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -49,7 +55,7 @@ class SettingsViewModel @Inject constructor(private val repository: SettingsRepo
 }
 
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(account: @Composable () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state ?: return LoadingState()
     var clientId by rememberSaveable { mutableStateOf(settings.githubClientId) }
@@ -60,6 +66,7 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        account()
         SectionCard("Theme") {
             ThemeMode.entries.forEach { mode ->
                 Row(
@@ -76,8 +83,8 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
                 }
             }
         }
-        SectionCard("GitHub App") {
-            Text("Client ID only. Never enter a client secret or token here. Sign-in arrives in BUILD 2.")
+        if (viewModel.needsClientId) SectionCard("GitHub App") {
+            Text("Client ID only. Never enter a client secret or token here. Needed because this build has no client ID built in.")
             OutlinedTextField(
                 value = clientId,
                 onValueChange = { clientId = it },

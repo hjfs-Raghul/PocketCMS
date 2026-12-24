@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -34,14 +35,17 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.pocketcms.feature.content.FilesScreen
 import com.pocketcms.feature.dashboard.DashboardScreen
+import com.pocketcms.feature.onboarding.AccountCard
 import com.pocketcms.feature.projects.ProjectsScreen
 import com.pocketcms.feature.settings.SettingsScreen
 
-/* Content and Media tabs are added when those screens work (BUILD 3 and 6). */
+/* The Media tab is added when that screen works (BUILD 6). */
 private enum class Destination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Filled.Home),
     PROJECTS("projects", "Projects", Icons.AutoMirrored.Filled.List),
+    FILES("files", "Files", Icons.Filled.Menu),
     SETTINGS("settings", "Settings", Icons.Filled.Settings),
 }
 
@@ -92,11 +96,12 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                     }
                 }
                 NavHost(navController, startDestination = Destination.HOME.route, Modifier.weight(1f)) {
-                    composable(Destination.HOME.route) { DashboardScreen() }
+                    composable(Destination.HOME.route) { DashboardScreen(account = { AccountCard() }) }
+                    composable(Destination.FILES.route) { FilesScreen() }
                     composable(Destination.PROJECTS.route) {
                         ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
                     }
-                    composable(Destination.SETTINGS.route) { SettingsScreen() }
+                    composable(Destination.SETTINGS.route) { SettingsScreen(account = { AccountCard() }) }
                 }
             }
         }

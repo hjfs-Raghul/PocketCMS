@@ -7,16 +7,20 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pocketcms.core.database.CommitRecordEntity
-import com.pocketcms.core.database.ContentDraftEntity
+import com.pocketcms.core.database.CachedFileEntity
 import com.pocketcms.core.database.ProjectDao
 import com.pocketcms.core.database.ProjectEntity
 import com.pocketcms.domain.model.AppSettings
 import com.pocketcms.domain.model.Commit
 import com.pocketcms.domain.model.Dashboard
-import com.pocketcms.domain.model.DraftStatus
+import com.pocketcms.domain.model.RemoteFile
+import com.pocketcms.domain.model.RemoteRepo
+import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.ThemeMode
+import com.pocketcms.domain.repository.FileRepository
 import com.pocketcms.domain.repository.ProjectRepository
+import com.pocketcms.domain.repository.RepositoryProvider
 import com.pocketcms.domain.repository.SettingsRepository
 import dagger.Binds
 import dagger.Module
@@ -31,12 +35,13 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
-private const val SAMPLE_ID = "sample"
-
 private fun ProjectEntity.toDomain() =
     Project(id, name, repository, activeBranch, lastSyncAt, isSample)
 
-class RoomProjectRepository @Inject constructor(private val dao: ProjectDao) : ProjectRepository {
+class RoomProjectRepository @Inject constructor(
+    private val dao: ProjectDao,
+    private val remote: RepositoryProvider,
+) : ProjectRepository {
     override fun observeProjects(): Flow<List<Project>> =
         dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
@@ -51,24 +56,51 @@ class RoomProjectRepository @Inject constructor(private val dao: ProjectDao) : P
             }
         }
 
-    /** User-initiated demo data, always flagged isSample so the UI can label it. */
-    override suspend fun addSampleProject(): String {
-        val now = System.currentTimeMillis()
-        dao.seed(
-            ProjectEntity(SAMPLE_ID, "Sample website", "example/sample-site", "main", null, now, true),
-            ContentDraftEntity(
-                SAMPLE_ID, "main", "content/about.md", null, "# About\n", "# About us\n",
-                now, now, DraftStatus.EDITING.name,
-            ),
-            listOf(
-                CommitRecordEntity(SAMPLE_ID, "0000001", "Sample: update home page", now - 3_600_000),
-                CommitRecordEntity(SAMPLE_ID, "0000002", "Sample: initial content", now - 86_400_000),
-            ),
+    override suspend fun addProject(repo: RemoteRepo): String {
+        val id = "github:" + repo.fullName
+        val existing = dao.find(id)
+        dao.upsert(
+            existing?.copy(lastOpenedAt = System.currentTimeMillis())
+                ?: ProjectEntity(
+                    id, repo.fullName.substringAfter('/'), repo.fullName, repo.defaultBranch,
+                    null, System.currentTimeMillis(), false,
+                ),
         )
-        return SAMPLE_ID
+        return id
+    }
+
+    override suspend fun setBranch(projectId: String, branch: String) {
+        dao.clearCommits(projectId)
+        dao.setBranch(projectId, branch)
+    }
+
+    override suspend fun refresh(projectId: String) {
+        val project = dao.find(projectId) ?: return
+        val commits = remote.recentCommits(project.repository, project.activeBranch)
+        // The branch may have been switched while the request was running.
+        if (dao.find(projectId)?.activeBranch != project.activeBranch) return
+        dao.replaceCommits(projectId, commits.map { CommitRecordEntity(projectId, it.hash, it.message, it.committedAt) })
+        dao.setSynced(projectId, System.currentTimeMillis())
     }
 
     override suspend fun removeProject(projectId: String) = dao.delete(projectId)
+}
+
+class CachingFileRepository @Inject constructor(
+    private val dao: ProjectDao,
+    private val remote: RepositoryProvider,
+) : FileRepository {
+    override suspend fun read(project: Project, path: String): RemoteFile = try {
+        remote.readFile(project.repository, project.branch, path).also {
+            dao.cacheFile(
+                CachedFileEntity(project.id, project.branch, it.path, it.sha, it.text, System.currentTimeMillis()),
+            )
+        }
+    } catch (e: RepoError.Offline) {
+        val cached = dao.cachedFile(project.id, project.branch, path)
+        val text = cached?.content ?: throw e
+        RemoteFile(path, cached.sha, text.toByteArray().size.toLong(), text, fromCache = true)
+    }
 }
 
 private val Context.settingsStore by preferencesDataStore("settings")
@@ -106,4 +138,7 @@ abstract class DataModule {
 
     @Binds @Singleton
     abstract fun settings(impl: DataStoreSettingsRepository): SettingsRepository
+
+    @Binds
+    abstract fun files(impl: CachingFileRepository): FileRepository
 }

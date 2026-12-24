@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+env:
+  POCKETCMS_GITHUB_CLIENT_ID: ${{ vars.POCKETCMS_GITHUB_CLIENT_ID }}
+  POCKETCMS_GITHUB_APP_SLUG: ${{ vars.POCKETCMS_GITHUB_APP_SLUG }}
+
 jobs:
   build:
     runs-on: ubuntu-latest

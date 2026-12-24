@@ -33,18 +33,59 @@ interface ProjectDao {
     fun observeCommits(id: String): Flow<List<CommitRecordEntity>>
 
     @Upsert suspend fun upsert(project: ProjectEntity)
-    @Upsert suspend fun upsertDraft(draft: ContentDraftEntity)
-    @Insert suspend fun insertCommits(commits: List<CommitRecordEntity>)
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun find(id: String): ProjectEntity?
 
     @Query("DELETE FROM projects WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("UPDATE projects SET activeBranch = :branch, lastSyncAt = NULL WHERE id = :id")
+    suspend fun setBranch(id: String, branch: String)
+
+    @Query("UPDATE projects SET lastSyncAt = :at WHERE id = :id")
+    suspend fun setSynced(id: String, at: Long)
+
+    @Query("DELETE FROM commit_records WHERE projectId = :id")
+    suspend fun clearCommits(id: String)
+
+    @Insert suspend fun insertCommits(commits: List<CommitRecordEntity>)
+
     @Transaction
-    suspend fun seed(project: ProjectEntity, draft: ContentDraftEntity, commits: List<CommitRecordEntity>) {
-        delete(project.id)
-        upsert(project)
-        upsertDraft(draft)
+    suspend fun replaceCommits(id: String, commits: List<CommitRecordEntity>) {
+        clearCommits(id)
         insertCommits(commits)
+    }
+
+    @Upsert suspend fun cacheFile(file: CachedFileEntity)
+
+    @Query("SELECT * FROM cached_files WHERE projectId = :id AND branch = :branch AND path = :path")
+    suspend fun cachedFile(id: String, branch: String, path: String): CachedFileEntity?
+}
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM connected_accounts LIMIT 1")
+    fun observe(): Flow<ConnectedAccountEntity?>
+
+    @Upsert suspend fun upsert(account: ConnectedAccountEntity)
+
+    @Query("DELETE FROM connected_accounts")
+    suspend fun clearAccounts()
+
+    @Query("DELETE FROM cached_files")
+    suspend fun clearCache()
+
+    @Transaction
+    suspend fun signIn(account: ConnectedAccountEntity) {
+        clearAccounts()
+        upsert(account)
+    }
+
+    @Transaction
+    suspend fun signOut() {
+        clearAccounts()
+        clearCache()
     }
 }
 
@@ -60,6 +101,7 @@ interface ProjectDao {
 )
 abstract class PocketDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
+    abstract fun accountDao(): AccountDao
 }
 
 /** Add a Migration here for every version bump. Destructive fallback is deliberately not enabled. */
@@ -77,4 +119,7 @@ object DatabaseModule {
 
     @Provides
     fun projectDao(database: PocketDatabase): ProjectDao = database.projectDao()
+
+    @Provides
+    fun accountDao(database: PocketDatabase): AccountDao = database.accountDao()
 }

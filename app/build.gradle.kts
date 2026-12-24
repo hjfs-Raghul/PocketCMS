@@ -6,6 +6,11 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Public identifiers, supplied by environment or Gradle property. Never put a secret here.
+fun publicId(name: String): String =
+    providers.environmentVariable(name).orElse(providers.gradleProperty(name)).getOrElse("")
+        .filter { it.isLetterOrDigit() || it in "._-" }
+
 android {
     namespace = "com.pocketcms"
     compileSdk = 36
@@ -13,10 +18,13 @@ android {
         applicationId = "com.pocketcms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"${publicId("POCKETCMS_GITHUB_CLIENT_ID")}\"")
+        buildConfigField("String", "GITHUB_APP_SLUG", "\"${publicId("POCKETCMS_GITHUB_APP_SLUG")}\"")
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true
+        buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -29,6 +37,9 @@ dependencies {
     implementation(project(":domain"))
     implementation(project(":data"))
     implementation(project(":core:designsystem"))
+    implementation(project(":integrations:github"))
+    implementation(project(":feature:onboarding"))
+    implementation(project(":feature:content"))
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:projects"))
     implementation(project(":feature:settings"))

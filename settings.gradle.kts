@@ -24,6 +24,7 @@ include(
     ":integrations:github",
     ":feature:onboarding",
     ":feature:content",
+    ":feature:editor",
     ":feature:dashboard",
     ":feature:projects",
     ":feature:settings",

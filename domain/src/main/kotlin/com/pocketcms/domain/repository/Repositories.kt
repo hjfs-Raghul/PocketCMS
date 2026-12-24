@@ -8,6 +8,7 @@ import com.pocketcms.domain.model.Dashboard
 import com.pocketcms.domain.model.DeviceCode
 import com.pocketcms.domain.model.Draft
 import com.pocketcms.domain.model.FileTree
+import com.pocketcms.domain.model.OpenedContent
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.RemoteFile
 import com.pocketcms.domain.model.RemoteRepo
@@ -62,11 +63,13 @@ interface CmsProvider {
 }
 
 interface ContentRepository {
-    suspend fun load(projectId: String, path: String): ContentDocument
+    /** An existing draft wins over the remote text, and can be opened offline. */
+    suspend fun open(project: Project, path: String): OpenedContent
 }
 
 interface DraftRepository {
     fun observeDrafts(projectId: String): Flow<List<Draft>>
+    suspend fun find(projectId: String, branch: String, path: String): Draft?
     suspend fun save(draft: Draft)
     suspend fun discard(projectId: String, branch: String, path: String)
 }

@@ -132,7 +132,7 @@ fun ProjectsScreen(onOpen: () -> Unit, viewModel: ProjectsViewModel = hiltViewMo
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${project.name}?") },
-            text = { Text("This deletes its local data from this device. The GitHub repository is not changed.") },
+            text = { Text("This deletes its local data, including unpublished drafts. The GitHub repository is not changed.") },
             confirmButton = {
                 TextButton(onClick = { viewModel.remove(project.id); removing = null }) { Text("Remove") }
             },

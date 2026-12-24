@@ -1,11 +1,11 @@
 # PocketCMS
 
-Native Android CMS for GitHub-hosted websites. **Current state: BUILD 2 (GitHub).**
+Native Android CMS for GitHub-hosted websites. **Current state: BUILD 3 (content editing).**
 
 ## Verification status
 
 The authoring environment has no Android SDK. Only `domain/` was compiled and tested there. The Android
-modules in BUILD 2 have **not** been compiled or run; the CI workflow is their first real check.
+modules in BUILD 3 have **not** been compiled or run; the CI workflow is their first real check.
 
 ## Setup
 
@@ -15,7 +15,8 @@ modules in BUILD 2 have **not** been compiled or run; the CI workflow is their f
    `POCKETCMS_GITHUB_CLIENT_ID` (the client ID, not a secret) and optionally
    `POCKETCMS_GITHUB_APP_SLUG` (the last part of `github.com/apps/<slug>`).
 3. Run **Actions > Android CI**, download `pocketcms-debug-apk` and install it.
-   Uninstall the previous debug APK first: each CI run may sign with a different key.
+   The debug key is cached between runs. Uninstall once when moving to BUILD 3. GitHub drops caches unused
+   for 7 days; after that an update needs another uninstall, which deletes local drafts.
 
 ## In BUILD 2
 
@@ -26,9 +27,20 @@ modules in BUILD 2 have **not** been compiled or run; the CI workflow is their f
 - Recent commits and last sync time on Home
 - Previously opened files readable offline (folder listings are not cached yet)
 
+## In BUILD 3
+
+- Visual mode: text, long text, switch, number, date picker, reorderable lists, nested objects
+- Markdown body editing with basic formatting buttons
+- Source mode (sora-editor, LGPL-2.1): line numbers, undo/redo, find, JSON format and validation
+- Visual edits replace only the changed value; comments and unknown fields are kept
+- Visual mode is turned off, with a reason, for TOML, invalid files, anchors/aliases and duplicate keys
+- Autosaved local drafts, reopen, discard, notice when the remote file changed
+
+No syntax highlighting yet. Markdown preview (CommonMark) and the image picker come in BUILD 6.
+
 ## Not yet built
 
-- Editing and drafts (BUILD 3); file create, rename, delete and publishing (BUILD 4)
+- File create, rename, delete, diff view and publishing (BUILD 4)
 - Pages CMS (BUILD 5); media, previews, deployment status (BUILD 6)
 - UI, Room and API integration tests, UI string resources, release signing (BUILD 7)
 

@@ -18,11 +18,13 @@ android {
         applicationId = "com.pocketcms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${publicId("POCKETCMS_GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${publicId("POCKETCMS_GITHUB_APP_SLUG")}\"")
     }
+    // SnakeYAML references java.beans in code paths the app never calls.
+    lint { disable += "InvalidPackage" }
     buildFeatures { compose = true
         buildConfig = true }
     compileOptions {
@@ -40,6 +42,7 @@ dependencies {
     implementation(project(":integrations:github"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:content"))
+    implementation(project(":feature:editor"))
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:projects"))
     implementation(project(":feature:settings"))

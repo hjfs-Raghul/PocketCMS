@@ -55,3 +55,13 @@ data class Draft(
     val modifiedAt: Long,
     val status: DraftStatus,
 )
+
+/** A file ready for editing: the remote original plus any local draft. */
+data class OpenedContent(
+    val originalSource: String,
+    val source: String,
+    val revision: String?,
+    val draftCreatedAt: Long?,
+    val remoteChanged: Boolean,
+    val fromCache: Boolean,
+)

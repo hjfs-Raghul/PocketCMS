@@ -18,6 +18,8 @@ import com.pocketcms.domain.model.RemoteRepo
 import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.ThemeMode
+import com.pocketcms.domain.repository.ContentRepository
+import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.FileRepository
 import com.pocketcms.domain.repository.ProjectRepository
 import com.pocketcms.domain.repository.RepositoryProvider
@@ -141,4 +143,10 @@ abstract class DataModule {
 
     @Binds
     abstract fun files(impl: CachingFileRepository): FileRepository
+
+    @Binds
+    abstract fun drafts(impl: RoomDraftRepository): DraftRepository
+
+    @Binds
+    abstract fun content(impl: DraftAwareContentRepository): ContentRepository
 }

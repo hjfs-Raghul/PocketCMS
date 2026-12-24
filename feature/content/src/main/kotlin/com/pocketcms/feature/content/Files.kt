@@ -2,21 +2,16 @@ package com.pocketcms.feature.content
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,19 +23,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pocketcms.core.designsystem.LoadingState
+import com.pocketcms.domain.model.Draft
 import com.pocketcms.domain.model.FileTree
 import com.pocketcms.domain.model.Project
-import com.pocketcms.domain.model.RemoteFile
 import com.pocketcms.domain.model.RepoEntry
 import com.pocketcms.domain.model.RepoError
-import com.pocketcms.domain.repository.FileRepository
+import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.ProjectRepository
 import com.pocketcms.domain.repository.RepositoryProvider
 import com.pocketcms.domain.repository.SettingsRepository
@@ -64,7 +58,8 @@ data class FilesUi(
     val entries: List<RepoEntry> = emptyList(),
     val query: String = "",
     val tree: FileTree? = null,
-    val file: RemoteFile? = null,
+    val openPath: String? = null,
+    val drafts: List<Draft> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
 )
@@ -73,7 +68,7 @@ data class FilesUi(
 class FilesViewModel @Inject constructor(
     private val projects: ProjectRepository,
     private val repositories: RepositoryProvider,
-    private val files: FileRepository,
+    private val draftStore: DraftRepository,
     settings: SettingsRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FilesUi(loading = true))
@@ -81,6 +76,7 @@ class FilesViewModel @Inject constructor(
     private var job: Job? = null
     private var treeJob: Job? = null
     private var branchJob: Job? = null
+    private var draftJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -92,10 +88,12 @@ class FilesViewModel @Inject constructor(
                 .collect { project ->
                     treeJob?.cancel()
                     branchJob?.cancel()
+                    draftJob?.cancel()
                     _state.value = FilesUi(project = project)
                     if (project != null) {
                         openFolder("")
                         loadBranches(project)
+                        watchDrafts(project)
                     }
                 }
         }
@@ -108,6 +106,14 @@ class FilesViewModel @Inject constructor(
                 _state.update { it.copy(branches = names) }
             } catch (e: RepoError) {
                 _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
+    private fun watchDrafts(project: Project) {
+        draftJob = viewModelScope.launch {
+            draftStore.observeDrafts(project.id).collect { list ->
+                _state.update { it.copy(drafts = list.filter { d -> d.branch == project.branch }) }
             }
         }
     }
@@ -127,19 +133,16 @@ class FilesViewModel @Inject constructor(
     }
 
     fun openFolder(path: String) {
-        _state.update { it.copy(path = path, entries = emptyList(), file = null, query = "") }
+        _state.update { it.copy(path = path, entries = emptyList(), openPath = null, query = "") }
         load { project ->
             val entries = repositories.listDirectory(project.repository, project.branch, path)
             _state.update { it.copy(entries = entries) }
         }
     }
 
-    fun openFile(path: String) = load { project ->
-        val file = files.read(project, path)
-        _state.update { it.copy(file = file) }
-    }
+    fun openFile(path: String) = _state.update { it.copy(openPath = path) }
 
-    fun closeFile() = _state.update { it.copy(file = null, error = null) }
+    fun closeFile() = _state.update { it.copy(openPath = null) }
 
     fun search(query: String) {
         _state.update { it.copy(query = query) }
@@ -162,19 +165,22 @@ class FilesViewModel @Inject constructor(
 }
 
 @Composable
-fun FilesScreen(viewModel: FilesViewModel = hiltViewModel()) {
+fun FilesScreen(
+    editor: @Composable (Project, String, () -> Unit) -> Unit,
+    viewModel: FilesViewModel = hiltViewModel(),
+) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val project = ui.project
     if (project == null) {
         if (ui.loading) LoadingState() else Text("Add a repository in Projects first.", Modifier.padding(16.dp))
         return
     }
-    val file = ui.file
-    BackHandler(enabled = file != null || ui.path.isNotEmpty()) {
-        if (file != null) viewModel.closeFile() else viewModel.openFolder(parentPath(ui.path))
+    val openPath = ui.openPath
+    BackHandler(enabled = openPath != null || ui.path.isNotEmpty()) {
+        if (openPath != null) viewModel.closeFile() else viewModel.openFolder(parentPath(ui.path))
     }
-    if (file != null) {
-        FileViewer(file, viewModel::closeFile)
+    if (openPath != null) {
+        editor(project, openPath, viewModel::closeFile)
         return
     }
 
@@ -205,6 +211,16 @@ fun FilesScreen(viewModel: FilesViewModel = hiltViewModel()) {
             LoadingState()
         } else {
             LazyColumn {
+                if (!searching && ui.path.isEmpty() && ui.drafts.isNotEmpty()) {
+                    items(ui.drafts, key = { "draft:" + it.path }) { draft ->
+                        ListItem(
+                            headlineContent = { Text(draft.path) },
+                            supportingContent = { Text("Draft · not published") },
+                            modifier = Modifier.clickable { viewModel.openFile(draft.path) },
+                        )
+                    }
+                    item { HorizontalDivider() }
+                }
                 items(shown, key = { it.path }) { entry ->
                     ListItem(
                         headlineContent = { Text(if (searching) entry.path else entry.name) },
@@ -230,45 +246,6 @@ private fun BranchSelector(current: String, branches: List<String>, onSelect: (S
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             branches.forEach { name ->
                 DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onSelect(name) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileViewer(file: RemoteFile, onClose: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        TextButton(onClick = onClose) { Text("‹ Back") }
-        Text(file.path, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
-        Text(
-            if (file.fromCache) "Offline copy · read only" else "Read only",
-            Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        val text = file.text
-        if (text == null) {
-            Text("Binary or larger than 1 MB, so it isn't shown here.", Modifier.padding(16.dp))
-        } else {
-            val lines = remember(text) { text.lines() }
-            SelectionContainer {
-                LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
-                    itemsIndexed(lines) { index, line ->
-                        Row {
-                            Text(
-                                "${index + 1}",
-                                Modifier.width(44.dp),
-                                color = MaterialTheme.colorScheme.outline,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                            Text(
-                                line,
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                fontFamily = FontFamily.Monospace,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                }
             }
         }
     }

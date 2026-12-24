@@ -37,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.pocketcms.feature.content.FilesScreen
 import com.pocketcms.feature.dashboard.DashboardScreen
+import com.pocketcms.feature.editor.EditorScreen
 import com.pocketcms.feature.onboarding.AccountCard
 import com.pocketcms.feature.projects.ProjectsScreen
 import com.pocketcms.feature.settings.SettingsScreen
@@ -97,7 +98,9 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                 }
                 NavHost(navController, startDestination = Destination.HOME.route, Modifier.weight(1f)) {
                     composable(Destination.HOME.route) { DashboardScreen(account = { AccountCard() }) }
-                    composable(Destination.FILES.route) { FilesScreen() }
+                    composable(Destination.FILES.route) {
+                        FilesScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
+                    }
                     composable(Destination.PROJECTS.route) {
                         ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
                     }

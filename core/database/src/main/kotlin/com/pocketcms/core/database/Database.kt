@@ -34,6 +34,17 @@ interface ProjectDao {
 
     @Upsert suspend fun upsert(project: ProjectEntity)
 
+    @Query("SELECT * FROM content_drafts WHERE projectId = :id ORDER BY modifiedAt DESC")
+    fun observeDrafts(id: String): Flow<List<ContentDraftEntity>>
+
+    @Query("SELECT * FROM content_drafts WHERE projectId = :id AND branch = :branch AND path = :path")
+    suspend fun draft(id: String, branch: String, path: String): ContentDraftEntity?
+
+    @Upsert suspend fun upsertDraft(draft: ContentDraftEntity)
+
+    @Query("DELETE FROM content_drafts WHERE projectId = :id AND branch = :branch AND path = :path")
+    suspend fun deleteDraft(id: String, branch: String, path: String)
+
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun find(id: String): ProjectEntity?
 

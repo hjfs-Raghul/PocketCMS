@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "PocketCMS"
+include(
+    ":app",
+    ":domain",
+    ":data",
+    ":core:database",
+    ":core:designsystem",
+    ":feature:dashboard",
+    ":feature:projects",
+    ":feature:settings",
+)

@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.PocketCMS" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="launcher_background">#1F5F55</color>
+</resources>

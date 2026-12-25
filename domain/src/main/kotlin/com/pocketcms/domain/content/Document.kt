@@ -104,6 +104,7 @@ object ContentEngine {
             }
             is Node.Scalar -> {
                 val type = when {
+                    node.quote == Quote.BLOCK && node.end > node.start -> FieldType.LONG_TEXT
                     !editable(node, text) -> FieldType.LOCKED
                     node.kind == Kind.BOOLEAN -> FieldType.BOOLEAN
                     node.kind == Kind.NUMBER -> FieldType.NUMBER
@@ -121,6 +122,144 @@ object ContentEngine {
     private fun editable(node: Node.Scalar, text: String) =
         node.quote != Quote.BLOCK && node.end > node.start && node.end <= text.length
 
+    /** The parsed structured part of a file, or null when there is none or it can't be read. */
+    fun tree(path: String, source: String): Node? = try {
+        structure(formatOf(path, source), source).second
+    } catch (e: ParseError) {
+        null
+    }
+
+    /**
+     * Appends [item] to the list at [field]. An empty value there is turned into a list.
+     * Returns null when it can't be done without risking other content.
+     */
+    fun appendRecord(path: String, source: String, field: List<Any>, item: Any): String? =
+        restructure(path, source, field) { node, text, json ->
+            val empty = (node is Node.Arr && node.items.isEmpty()) ||
+                (node is Node.Scalar && (node.text.isEmpty() || node.kind == Kind.NULL))
+            val added = read(if (json) toJson(item) else toYaml(listOf(item)), json)
+                .let { if (json) it.plain() else (it as Node.Arr).items.single().plain() }
+            val old = (node as? Node.Arr)?.items?.map { it.plain() }.orEmpty()
+            val change = when {
+                !empty && node !is Node.Arr -> null
+                json -> {
+                    val last = (node as? Node.Arr)?.items?.lastOrNull()
+                    if (last != null) {
+                        val indent = indentAt(text, last.start)
+                        Change(last.end, last.end, ",\n$indent${toJson(item, indent)}", Unit)
+                    } else {
+                        val outer = indentAt(text, node.start)
+                        Change(node.start, node.end, "[\n$outer  ${toJson(item, "$outer  ")}\n$outer]", Unit)
+                    }
+                }
+                empty -> {
+                    var from = node.start
+                    while (from > 0 && text[from - 1] == ' ') from--
+                    val indent = indentAt(text, node.start) + "  "
+                    val block = toYaml(listOf(item)).trimEnd('\n').replace("\n", "\n$indent")
+                    Change(from, node.end, "\n$indent$block", Unit)
+                }
+                (node as Node.Arr).flow -> {
+                    val close = node.end - 1
+                    Change(close, close, ", " + toJson(item).replace(Regex("\\n\\s*"), " "), Unit)
+                }
+                else -> {
+                    val dash = text.lastIndexOf('-', node.items.first().start - 1)
+                    val indent = " ".repeat(dash - (text.lastIndexOf('\n', dash) + 1))
+                    val at = text.substring(0, node.end).trimEnd().length
+                    val block = toYaml(listOf(item)).trimEnd('\n').replace("\n", "\n$indent")
+                    Change(at, at, "\n$indent$block", Unit)
+                }
+            }
+            change?.let { Change(it.start, it.end, it.replacement, old + added) }
+        }
+
+    fun removeRecord(path: String, source: String, field: List<Any>, index: Int): String? =
+        restructure(path, source, field) { node, text, json ->
+            val arr = node as? Node.Arr ?: return@restructure null
+            if (index !in arr.items.indices) return@restructure null
+            val rest = arr.items.filterIndexed { i, _ -> i != index }.map { it.plain() }
+            val item = arr.items[index]
+            if (json || arr.flow) {
+                when {
+                    arr.items.size == 1 -> Change(arr.start, arr.end, "[]", rest)
+                    index > 0 -> Change(arr.items[index - 1].end, item.end, "", rest)
+                    else -> Change(item.start, arr.items[1].start, "", rest)
+                }
+            } else {
+                fun lineOf(n: Node) = text.lastIndexOf('\n', text.lastIndexOf('-', n.start - 1)) + 1
+                val end = text.substring(0, arr.end).trimEnd().length
+                if (arr.items.size == 1) {
+                    var from = lineOf(item)
+                    while (from > 0 && text[from - 1].isWhitespace()) from--
+                    Change(from, end, " []", rest)
+                } else if (index < arr.items.lastIndex) {
+                    Change(lineOf(item), lineOf(arr.items[index + 1]), "", rest)
+                } else {
+                    Change(lineOf(item) - 1, end, "", rest)
+                }
+            }
+        }
+
+    /** Adds a key that the object at [field] doesn't have yet. */
+    fun addKey(path: String, source: String, field: List<Any>, key: String, value: Any): String? {
+        val format = formatOf(path, source)
+        // Front matter with nothing in it has no object to add to.
+        if (format == ContentFormat.MARKDOWN_FRONT_MATTER && field.isEmpty() && tree(path, source) == null) {
+            val at = source.indexOf('\n') + 1
+            return source.substring(0, at) + toYaml(mapOf(key to value)) + source.substring(at)
+        }
+        return restructure(path, source, field) { node, text, json ->
+            val obj = node as? Node.Obj ?: return@restructure null
+            if (obj.entries.any { it.first == key }) return@restructure null
+            val parsed = read(if (json) toJson(mapOf(key to value)) else toYaml(mapOf(key to value)), json)
+            val expected = obj.entries.map { it.first to it.second.plain() } +
+                (parsed as Node.Obj).entries.map { it.first to it.second.plain() }
+            val last = obj.entries.lastOrNull()?.second
+            val braces = text.getOrNull(obj.start) == '{'
+            when {
+                braces && last != null -> {
+                    val indent = indentAt(text, last.start)
+                    val gap = if ('\n' in text.substring(obj.start, obj.end)) "\n$indent" else " "
+                    Change(last.end, last.end, ",$gap${toJson(key)}: ${toJson(value, indent)}", expected)
+                }
+                braces -> Change(obj.start, obj.end, "{ ${toJson(key)}: ${toJson(value)} }", expected)
+                else -> {
+                    val indent = " ".repeat(obj.start - (text.lastIndexOf('\n', obj.start - 1) + 1))
+                    val at = text.substring(0, obj.end).trimEnd().length
+                    val block = toYaml(mapOf(key to value)).trimEnd('\n').replace("\n", "\n$indent")
+                    Change(at, at, "\n$indent$block", expected)
+                }
+            }
+        }
+    }
+
+    private fun read(text: String, json: Boolean): Node = if (json) parseJson(text) else parseYaml(text)!!
+
+    private fun indentAt(text: String, offset: Int) =
+        text.substring(text.lastIndexOf('\n', offset - 1) + 1).takeWhile { it == ' ' || it == '\t' }
+
+    /** Applies a structural change and accepts it only if nothing but [field] differs afterwards. */
+    private fun restructure(
+        path: String,
+        source: String,
+        field: List<Any>,
+        change: (Node, String, Boolean) -> Change?,
+    ): String? {
+        val format = formatOf(path, source)
+        return try {
+            val (offset, root) = structure(format, source)
+            if (root == null) return null
+            val node = find(root, field) ?: return null
+            val c = change(node, structureText(format, source), format == ContentFormat.JSON) ?: return null
+            val result = source.substring(0, offset + c.start) + c.replacement + source.substring(offset + c.end)
+            val after = structure(formatOf(path, result), result).second ?: return null
+            result.takeIf { after.plain() == replaced(root.plain(), root, field, c.expected) }
+        } catch (e: ParseError) {
+            null
+        }
+    }
+
     fun setBody(path: String, source: String, body: String): String {
         val old = parse(path, source).body ?: return source
         val head = source.substring(0, source.length - old.length)
@@ -133,6 +272,7 @@ object ContentEngine {
     fun setValue(path: String, source: String, field: List<Any>, value: String): String? =
         edit(path, source, field) { node, text ->
             val scalar = node as? Node.Scalar ?: return@edit null
+            if (scalar.quote == Quote.BLOCK) return@edit encodeBlock(scalar, value, text)
             if (!editable(scalar, text)) return@edit null
             val json = formatOf(path, source) == ContentFormat.JSON
             val (token, expected) = encode(scalar, value, json) ?: return@edit null
@@ -208,6 +348,24 @@ object ContentEngine {
             }
         }
         append('"')
+    }
+
+    /** Rewrites a "|" or ">" block as a literal block, or quoted when a block can't hold the value simply. */
+    private fun encodeBlock(old: Node.Scalar, value: String, text: String): Change? {
+        if (old.end <= old.start || old.end > text.length) return null
+        val span = text.substring(old.start, old.end)
+        val suffix = span.substring(span.trimEnd().length)
+        val lineStart = text.lastIndexOf('\n', old.start) + 1
+        val indent = text.substring(lineStart, old.start).takeWhile { it == ' ' } + "  "
+        val body = value.removeSuffix("\n")
+        // An indentation indicator would be needed for a leading space, which simple site parsers miss.
+        val simple = body.isNotEmpty() && !body.first().isWhitespace() && !body.endsWith("\n") &&
+            value.none { it < ' ' && it != '\n' && it != '\t' }
+        val token = if (simple) {
+            val header = if (value.endsWith("\n")) "|" else "|-"
+            header + "\n" + body.split('\n').joinToString("\n") { if (it.isEmpty()) "" else indent + it }
+        } else quoted(value)
+        return Change(old.start, old.end, token + suffix, Kind.STRING to value)
     }
 
     /** Text to write and the value it must parse back to. */

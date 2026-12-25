@@ -2,7 +2,14 @@ package com.pocketcms.feature.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketcms.domain.cms.CmsContent
 import com.pocketcms.domain.cms.ConfigError
+import com.pocketcms.domain.cms.contentFor
+import com.pocketcms.domain.cms.EditAction
+import com.pocketcms.domain.cms.emptyValue
+import com.pocketcms.domain.cms.entryData
+import com.pocketcms.domain.cms.itemData
+import com.pocketcms.domain.cms.referenceOptions
 import com.pocketcms.domain.cms.publicPath
 import com.pocketcms.domain.content.ContentEngine
 import com.pocketcms.domain.content.ParsedDocument
@@ -48,6 +55,8 @@ data class EditorUi(
     val fromCache: Boolean = false,
     val isNew: Boolean = false,
     val website: String = "",
+    val schema: CmsContent? = null,
+    val references: Map<String, List<String>> = emptyMap(),
     /** Public paths of library images; null until requested. */
     val media: List<String>? = null,
 ) {
@@ -118,6 +127,16 @@ class EditorViewModel @Inject constructor(
                 createdAt = opened.draftCreatedAt ?: 0L
                 val source = format.normalize(opened.source)
                 val document = ContentEngine.parse(path, source)
+                var references = emptyMap<String, List<String>>()
+                val schema = try {
+                    cms.config(target)?.let { config ->
+                        contentFor(config, path)?.also { references = referenceOptions(config, it.fields, target, files) }
+                    }
+                } catch (e: RepoError) {
+                    null
+                } catch (e: ConfigError) {
+                    null
+                }
                 _state.value = EditorUi(
                     key = key,
                     path = path,
@@ -129,6 +148,8 @@ class EditorViewModel @Inject constructor(
                     version = version,
                     remoteChanged = opened.remoteChanged,
                     fromCache = opened.fromCache,
+                    schema = schema,
+                    references = references,
                     isNew = opened.revision == null,
                     website = settings.settings.first().projectValues["site|${target.id}"].orEmpty(),
                 )
@@ -185,6 +206,26 @@ class EditorViewModel @Inject constructor(
 
     fun moveItem(field: List<Any>, from: Int, to: Int) =
         apply(ContentEngine.moveItem(_state.value.path, _state.value.source, field, from, to), true)
+
+    fun addRecord(action: EditAction.AddItem, values: Map<String, Any?>): Boolean {
+        val record = try {
+            action.field?.let { itemData(it, values) } ?: entryData(action.fields, values)
+        } catch (e: ConfigError) {
+            _state.update { it.copy(notice = e.message) }
+            return false
+        }
+        return apply(ContentEngine.appendRecord(_state.value.path, _state.value.source, action.path, record), true)
+    }
+
+    fun removeRecord(list: List<Any>, index: Int) =
+        apply(ContentEngine.removeRecord(_state.value.path, _state.value.source, list, index), true)
+
+    fun addField(action: EditAction.AddField) = apply(
+        ContentEngine.addKey(
+            _state.value.path, _state.value.source, action.path, action.field.name, emptyValue(action.field),
+        ),
+        true,
+    )
 
     fun setBody(body: String) = update(ContentEngine.setBody(_state.value.path, _state.value.source, body))
 

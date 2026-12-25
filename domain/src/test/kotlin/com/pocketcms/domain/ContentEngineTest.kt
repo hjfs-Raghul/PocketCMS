@@ -88,9 +88,9 @@ Body text
         assertNotNull(ContentEngine.parse("a.toml", "a = 1").visualBlocked)
     }
 
-    @Test fun blockScalarsAndEmptyValuesAreLocked() {
+    @Test fun blockScalarsAreLongTextAndEmptyValuesAreLocked() {
         val doc = ContentEngine.parse("a.yml", "a: |\n  text\nb:\nc: 1\n")
-        assertEquals(listOf(FieldType.LOCKED, FieldType.LOCKED, FieldType.NUMBER), doc.fields.map { it.type })
+        assertEquals(listOf(FieldType.LONG_TEXT, FieldType.LOCKED, FieldType.NUMBER), doc.fields.map { it.type })
     }
 
     @Test fun bodyEditKeepsFrontMatter() {

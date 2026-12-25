@@ -13,6 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +34,14 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.pocketcms.core.designsystem.RecordForm
+import com.pocketcms.domain.cms.EditAction
+import com.pocketcms.domain.cms.editActions
+import com.pocketcms.domain.cms.fieldFor
+import com.pocketcms.domain.cms.initialValues
+import com.pocketcms.domain.cms.itemFields
+import com.pocketcms.domain.cms.referenceKey
+import com.pocketcms.domain.content.ContentEngine
 import com.pocketcms.domain.content.Field
 import com.pocketcms.domain.content.FieldType
 import com.pocketcms.domain.model.ContentFormat
@@ -46,13 +56,36 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val actions = remember(ui.schema, ui.source) {
+            ui.schema?.let { editActions(it, ContentEngine.tree(ui.path, ui.source), bodyBelow = document.body != null) }.orEmpty()
+        }
+        val lists = actions.filterIsInstance<EditAction.AddItem>().map { it.path }.toSet()
         key(ui.version) {
             document.fields.forEach { field ->
                 key(field.path) {
                     val indent = (12 * (field.path.size - 1).coerceAtLeast(0)).dp
-                    Column(Modifier.fillMaxWidth().padding(start = indent)) { FieldControl(field, ui.media, viewModel) }
+                    val config = ui.schema?.let { fieldFor(it, field.path) }
+                    val shown = field.copy(
+                        label = if (config != null && field.path.last() is String) config.label else field.label,
+                        type = if (config?.type == "image" && field.type in listOf(FieldType.TEXT, FieldType.LONG_TEXT)) {
+                            FieldType.IMAGE
+                        } else field.type,
+                    )
+                    Column(Modifier.fillMaxWidth().padding(start = indent)) {
+                        val options = config?.let { it.options.ifEmpty { ui.references[it.referenceKey].orEmpty() } }.orEmpty()
+                        if (config != null && !config.list && options.isNotEmpty()) {
+                            SelectControl(shown, options, config.optionLabels, viewModel)
+                        } else FieldControl(shown, ui.media, viewModel)
+                        val position = field.path.lastOrNull() as? Int
+                        if (position != null && field.path.dropLast(1) in lists) {
+                            TextButton(onClick = { viewModel.removeRecord(field.path.dropLast(1), position) }) {
+                                Text("Remove ${field.label.lowercase()}")
+                            }
+                        }
+                    }
                 }
             }
+            actions.forEach { action -> ActionControl(action, ui.references, ui.notice, viewModel) }
             val markdown = document.format != ContentFormat.PLAIN_TEXT
             document.body?.let { BodyEditor(it, markdown, ui.media, viewModel::loadMedia, viewModel::setBody) }
         }
@@ -235,4 +268,57 @@ private fun MediaPicker(media: List<String>?, onPick: (String) -> Unit, onDismis
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun SelectControl(field: Field, options: List<String>, labels: Map<String, String>, viewModel: EditorViewModel) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        Text(field.label, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { open = true }) { Text((labels[field.value] ?: field.value).ifEmpty { "Choose" } + " ▾") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(labels[option] ?: option) },
+                    onClick = { viewModel.setField(field.path, option); open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionControl(
+    action: EditAction,
+    references: Map<String, List<String>>,
+    notice: String?,
+    viewModel: EditorViewModel,
+) {
+    val where = action.path.joinToString(" › ") { if (it is Int) "${it + 1}" else it.toString() }
+    val suffix = if (where.isEmpty()) "" else " ($where)"
+    when (action) {
+        is EditAction.AddField ->
+            TextButton(onClick = { viewModel.addField(action) }) { Text("Add field: ${action.field.label}$suffix") }
+        is EditAction.AddItem -> {
+            var adding by remember { mutableStateOf(false) }
+            TextButton(onClick = { adding = true }) { Text("Add item$suffix") }
+            if (!adding) return
+            val fields = action.field?.let { itemFields(it) } ?: action.fields
+            var values by remember { mutableStateOf(initialValues(fields)) }
+            AlertDialog(
+                onDismissRequest = { adding = false },
+                title = { Text(action.field?.label ?: "New item") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        RecordForm(fields, values, references) { values = it }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { if (viewModel.addRecord(action, values)) adding = false }) { Text("Add") }
+                },
+                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+            )
+        }
+    }
 }

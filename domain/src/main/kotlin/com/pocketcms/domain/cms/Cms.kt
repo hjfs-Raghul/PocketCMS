@@ -1,6 +1,8 @@
 package com.pocketcms.domain.cms
 
-import org.yaml.snakeyaml.DumperOptions
+import com.pocketcms.domain.content.Node
+import com.pocketcms.domain.content.toJson
+import com.pocketcms.domain.content.toYaml
 import org.yaml.snakeyaml.LoaderOptions
 import org.yaml.snakeyaml.Yaml
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -15,7 +17,19 @@ data class CmsField(
     val options: List<String> = emptyList(),
     val default: String = "",
     val fields: List<CmsField> = emptyList(),
-)
+    /** Display text per option value, when it differs. */
+    val optionLabels: Map<String, String> = emptyMap(),
+    /** Shapes a "block" field can take; each is a field whose name identifies it. */
+    val blocks: List<CmsField> = emptyList(),
+    val blockKey: String = "_block",
+    /** Referenced collection, and the template for the stored value. */
+    val collection: String? = null,
+    val valueTemplate: String = "{path}",
+    val dateFormat: String = "",
+    val readonly: Boolean = false,
+) {
+    val isRecord get() = type == "object" || type == "block"
+}
 
 data class CmsContent(
     val name: String,
@@ -28,6 +42,9 @@ data class CmsContent(
     val list: Boolean,
     val primary: String?,
     val fields: List<CmsField>,
+    val canCreate: Boolean = true,
+    val exclude: List<String> = emptyList(),
+    val subfolders: Boolean = true,
 )
 
 data class CmsMedia(val name: String, val input: String, val output: String)
@@ -55,16 +72,29 @@ fun parsePagesConfig(source: String): CmsConfig {
         val name = text(merged["name"]).ifEmpty { return null }
         if (merged["hidden"] == true) return null
         val children = maps(merged["fields"]).mapNotNull { field(it, depth + 1) }
-        val values = (merged["options"] as? Map<*, *>)?.get("values") as? List<*>
+        val options = merged["options"] as? Map<*, *>
+        val values = (options?.get("values") as? List<*> ?: merged["values"] as? List<*>).orEmpty()
+        val labels = values.filterIsInstance<Map<*, *>>().associate {
+            text(it["value"] ?: it["name"]) to text(it["label"] ?: it["value"] ?: it["name"])
+        }
+        val type = text(merged["type"]).ifEmpty { if (children.isEmpty()) "string" else "object" }
+        val list = merged["list"].let { it == true || it is Map<*, *> }
         return CmsField(
             name = name,
             label = text(merged["label"]).ifEmpty { name },
-            type = text(merged["type"]).ifEmpty { if (children.isEmpty()) "string" else "object" },
+            type = type,
             required = merged["required"] == true,
-            list = merged["list"].let { it == true || it is Map<*, *> },
-            options = values.orEmpty().map { if (it is Map<*, *>) text(it["value"] ?: it["name"]) else text(it) },
+            list = list || options?.get("multiple") == true,
+            options = values.map { if (it is Map<*, *>) text(it["value"] ?: it["name"]) else text(it) },
             default = merged["default"].let { if (it is String || it is Number || it is Boolean) it.toString() else "" },
             fields = children,
+            optionLabels = labels,
+            blocks = maps(merged["blocks"]).mapNotNull { field(it, depth + 1) },
+            blockKey = text(merged["blockKey"]).ifEmpty { "_block" },
+            collection = options?.get("collection")?.toString(),
+            valueTemplate = options?.get("value")?.toString() ?: "{path}",
+            dateFormat = options?.get("format")?.toString().orEmpty(),
+            readonly = merged["readonly"] == true,
         )
     }
 
@@ -86,6 +116,9 @@ fun parsePagesConfig(source: String): CmsConfig {
                 list = item["list"].let { it == true || it is Map<*, *> },
                 primary = view?.get("primary")?.toString(),
                 fields = maps(item["fields"]).mapNotNull { field(it, 0) },
+                canCreate = item["operations"] != false && (item["operations"] as? Map<*, *>)?.get("create") != false,
+                exclude = (item["exclude"] as? List<*>).orEmpty().map { it.toString() },
+                subfolders = item["subfolders"] != false,
             ),
         )
     }
@@ -124,6 +157,9 @@ private val token = Regex("\\{\\{?\\s*([A-Za-z0-9_.-]+)\\s*\\}?\\}")
 /** Builds the repository path for a new entry; throws [ConfigError] if a needed value is empty. */
 fun entryPath(content: CmsContent, values: Map<String, String>, date: String, time: String): String {
     val format = content.format.orEmpty()
+    if (format == "toml-frontmatter" || format == "json-frontmatter") {
+        throw ConfigError("New entries in $format aren't supported yet.")
+    }
     val extension = when (format) {
         "json", "toml" -> format
         "yaml" -> "yml"
@@ -158,68 +194,132 @@ private fun typed(field: CmsField, raw: String): Any? = when (field.type) {
     else -> raw
 }
 
-/** Turns form values (keys are dotted field names) into ordered data. */
-fun entryData(fields: List<CmsField>, values: Map<String, String>, prefix: String = ""): Map<String, Any?> {
+private fun records(value: Any?) = (value as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
+
+@Suppress("UNCHECKED_CAST")
+private fun record(value: Any?) = (value as? Map<String, Any?>).orEmpty()
+
+/** Turns form values (a tree shaped like the fields) into ordered data. */
+fun entryData(fields: List<CmsField>, values: Map<String, Any?>): Map<String, Any?> {
     val out = LinkedHashMap<String, Any?>()
+    fun missing(field: CmsField): Nothing = throw ConfigError("\"${field.label}\" is required.")
+    fun block(field: CmsField, value: Map<*, *>): Map<String, Any?>? {
+        val shape = field.blocks.firstOrNull { it.name == value[field.blockKey] } ?: return null
+        return mapOf<String, Any?>(field.blockKey to shape.name) + entryData(shape.fields, record(value))
+    }
     for (field in fields) {
-        val key = prefix + field.name
-        val raw = values[key].orEmpty()
+        val raw = values[field.name]
+        val text = raw?.toString().orEmpty()
         when {
-            field.type == "object" && !field.list -> out[field.name] = entryData(field.fields, values, "$key.")
-            field.type == "object" || field.type == "block" -> if (field.list) out[field.name] = emptyList<Any>()
-            field.list -> out[field.name] = raw.lines().filter { it.isNotBlank() }.map { typed(field, it.trim()) }
-            raw.isBlank() && field.type != "boolean" -> {
-                if (field.required) throw ConfigError("\"${field.label}\" is required.")
+            field.type == "block" -> {
+                val value: Any? = if (field.list) records(raw).mapNotNull { block(field, it) }
+                else block(field, record(raw))
+                if (field.required && (value == null || value == emptyList<Any>())) missing(field)
+                if (value != null) out[field.name] = value
             }
-            else -> out[field.name] = typed(field, raw)
+            field.type == "object" && field.list -> {
+                val items = records(raw).map { entryData(field.fields, record(it)) }
+                if (field.required && items.isEmpty()) missing(field)
+                out[field.name] = items
+            }
+            field.type == "object" -> out[field.name] = entryData(field.fields, record(raw))
+            field.list -> {
+                val items = (raw as? List<*>)?.map { it.toString() } ?: text.lines()
+                val kept = items.filter { it.isNotBlank() }.map { typed(field, it.trim()) }
+                if (field.required && kept.isEmpty()) missing(field)
+                out[field.name] = kept
+            }
+            text.isBlank() && field.type != "boolean" -> {
+                if (field.required) missing(field)
+                // Kept as an empty value so it can be filled in later.
+                out[field.name] = ""
+            }
+            else -> out[field.name] = typed(field, text)
         }
     }
     return out
 }
 
-private fun yaml(data: Any): String {
-    val options = DumperOptions().apply {
-        defaultFlowStyle = DumperOptions.FlowStyle.BLOCK
-        isAllowUnicode = true
-        width = 4000
+/** Starting form values: configured defaults, today for dates and a fresh id for uuid fields. */
+fun initialValues(fields: List<CmsField>, now: java.util.Date = java.util.Date()): Map<String, Any?> =
+    fields.associate { field ->
+        field.name to when {
+            field.isRecord && field.list -> emptyList<Any>()
+            field.type == "object" -> initialValues(field.fields, now)
+            field.type == "block" -> emptyMap<String, Any?>()
+            field.default.isNotEmpty() -> field.default
+            field.type == "uuid" -> java.util.UUID.randomUUID().toString()
+            field.type == "date" -> formatDate(field.dateFormat, now)
+            else -> ""
+        }
     }
-    return Yaml(options).dump(data)
+
+private fun formatDate(pattern: String, now: java.util.Date): String = try {
+    java.text.SimpleDateFormat(pattern.ifEmpty { "yyyy-MM-dd" }, java.util.Locale.US).format(now)
+} catch (e: IllegalArgumentException) {
+    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(now)
 }
 
-private fun json(value: Any?, indent: String): String {
-    val inner = "$indent  "
-    return when (value) {
-        null -> "null"
-        is Boolean, is Number -> value.toString()
-        is Map<*, *> -> if (value.isEmpty()) "{}" else value.entries.joinToString(",\n", "{\n", "\n$indent}") {
-            "$inner${json(it.key.toString(), inner)}: ${json(it.value, inner)}"
-        }
-        is List<*> -> if (value.isEmpty()) "[]" else
-            value.joinToString(",\n", "[\n", "\n$indent]") { inner + json(it, inner) }
-        else -> buildString {
-            append('"')
-            value.toString().forEach { c ->
-                when {
-                    c == '"' || c == '\\' -> append('\\').append(c)
-                    c == '\n' -> append("\\n")
-                    c == '\t' -> append("\\t")
-                    c < ' ' -> append("\\u%04x".format(c.code))
-                    else -> append(c)
-                }
+/** An empty value for a key that is being added to an existing file. */
+fun emptyValue(field: CmsField): Any = when {
+    field.list -> emptyList<Any>()
+    field.type == "object" -> field.fields.associate { it.name to emptyValue(it) }
+    field.type == "boolean" -> false
+    else -> ""
+}
+
+sealed interface EditAction {
+    val path: List<Any>
+    val field: CmsField?
+
+    /** Add a record to the list at [path], shaped by [fields] (or [field]'s blocks). */
+    data class AddItem(override val path: List<Any>, override val field: CmsField?, val fields: List<CmsField>) : EditAction
+
+    /** Add the configured key that the object at [path] doesn't have. */
+    data class AddField(override val path: List<Any>, override val field: CmsField) : EditAction
+}
+
+/** What the configuration allows adding to a file, at any depth. */
+/** [bodyBelow]: the file keeps "body" under its front matter, so it is never a missing key. */
+fun editActions(content: CmsContent, root: Node?, bodyBelow: Boolean = false): List<EditAction> {
+    val out = mutableListOf<EditAction>()
+    fun visit(fields: List<CmsField>, node: Node, path: List<Any>) {
+        val entries = (node as? Node.Obj)?.entries?.toMap() ?: return
+        for (field in fields) {
+            val child = entries[field.name]
+            val childPath = path + field.name
+            if (child == null) {
+                if (bodyBelow && path.isEmpty() && field.name == "body") continue
+                out += EditAction.AddField(path, field)
+                continue
             }
-            append('"')
+            if (field.isRecord && field.list) out += EditAction.AddItem(childPath, field, field.fields)
+            val shapes = if (child is Node.Arr) child.items.mapIndexed { i, it -> it to childPath + i }
+            else listOf(child to childPath)
+            if (field.isRecord) shapes.forEach { (item, itemPath) ->
+                val inner = if (field.type != "block") field.fields else {
+                    val name = ((item as? Node.Obj)?.entries?.toMap()?.get(field.blockKey) as? Node.Scalar)?.text
+                    field.blocks.firstOrNull { it.name == name }?.fields.orEmpty()
+                }
+                visit(inner, item, itemPath)
+            }
         }
     }
+    if (content.list && root is Node.Arr) {
+        out += EditAction.AddItem(emptyList(), null, content.fields)
+        root.items.forEachIndexed { i, item -> visit(content.fields, item, listOf(i)) }
+    } else if (root != null) visit(content.fields, root, emptyList())
+    return out
 }
 
 /** Full text of a new file. For Markdown the "body" field goes below the front matter. */
 fun newEntrySource(path: String, data: Map<String, Any?>): String = when (path.substringAfterLast('.').lowercase()) {
-    "json" -> json(data, "") + "\n"
-    "yml", "yaml" -> yaml(data)
+    "json" -> toJson(data) + "\n"
+    "yml", "yaml" -> toYaml(data)
     "md", "mdx" -> {
         val front = data.filterKeys { it != "body" }
         val body = data["body"]?.toString().orEmpty()
-        (if (front.isEmpty()) "---\n---\n" else "---\n${yaml(front)}---\n") + if (body.isEmpty()) "" else "\n$body\n"
+        (if (front.isEmpty()) "---\n---\n" else "---\n${toYaml(front)}---\n") + if (body.isEmpty()) "" else "\n$body\n"
     }
     else -> data["body"]?.toString() ?: throw ConfigError("New entries in this file format aren't supported.")
 }
@@ -232,15 +332,15 @@ fun appendEntry(path: String, source: String, data: Map<String, Any?>): String {
             if (trimmed.isNotEmpty() && !(trimmed.startsWith("[") && trimmed.endsWith("]"))) {
                 throw ConfigError("This file isn't a list.")
             }
-            val item = "  " + json(data, "  ")
+            val item = "  " + toJson(data, "  ")
             val head = trimmed.removeSuffix("]").trimEnd()
             if (head.isEmpty() || head == "[") "[\n$item\n]\n" else "$head,\n$item\n]\n"
         }
         "yml", "yaml" -> {
             val first = source.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("#") && it != "---" }
             when {
-                trimmed.isEmpty() || trimmed == "[]" -> yaml(listOf(data))
-                first?.startsWith("-") == true -> source.trimEnd() + "\n" + yaml(listOf(data))
+                trimmed.isEmpty() || trimmed == "[]" -> toYaml(listOf(data))
+                first?.startsWith("-") == true -> source.trimEnd() + "\n" + toYaml(listOf(data))
                 else -> throw ConfigError("This file isn't a block list. Add the entry in Source mode.")
             }
         }
@@ -268,3 +368,20 @@ content:
         label: Body
         type: rich-text
 """
+
+/** Schema of the file at [path], or null when the configuration doesn't cover it. */
+fun contentFor(config: CmsConfig, path: String): CmsContent? =
+    config.content.firstOrNull { !it.isCollection && it.path == path }
+        ?: config.content.filter { it.isCollection && (it.path.isEmpty() || path.startsWith(it.path + "/")) }
+            .maxByOrNull { it.path.length }
+
+/** The configured field behind a value path; list positions are ignored. */
+fun fieldFor(content: CmsContent, path: List<Any>): CmsField? {
+    var fields = content.fields
+    var found: CmsField? = null
+    for (name in path.filterIsInstance<String>()) {
+        found = fields.firstOrNull { it.name == name } ?: return null
+        fields = found.fields
+    }
+    return found
+}

@@ -1,6 +1,6 @@
 # PocketCMS
 
-Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 (CMS content, media, preview).**
+Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 plus generic .pages.yml support (0.7.0).**
 
 ## Verification status
 
@@ -52,6 +52,9 @@ Publishing to `.github/workflows/` is refused by GitHub, because the app has no 
 
 - Content tab from `.pages.yml`: collections, single files, new-entry forms, add to list files
 - Duplicate any text file as a new one
+- Editing uses your labels, dropdowns and image pickers; long block text is editable
+- Works from any .pages.yml: groups, components, blocks, nested lists, selects, references
+- Add or remove records at any depth, and add configured fields a file is missing
 - Media tab: image grid, upload (5 MB), replace, delete, copy paths; all pending until published
 - Image picker in the editor, Markdown preview, website link, GitHub Actions run status
 - Folder listings and opened files are cached for offline use
@@ -59,7 +62,9 @@ Publishing to `.github/workflows/` is refused by GitHub, because the app has no 
 ## Not yet built
 
 - Pages CMS hosted API (token connection, API media/content calls, configured actions)
-- Schema labels and dropdowns when editing existing entries; new entries do use the schema
+- TOML and JSON/TOML front matter: Source mode only
+- Pages CMS `actions`, `settings`, `i18n`; field min/max/pattern validation
+- Reference templates other than {path} and {name} are typed by hand
 - List-of-object fields in the new-entry form (add them in Source mode)
 - WorkManager background sync; pending uploads are kept locally and sent only when you publish
 - SVG and animated GIF rendering; per-file upload progress

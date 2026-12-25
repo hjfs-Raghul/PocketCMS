@@ -4,9 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketcms.domain.cms.CmsConfig
 import com.pocketcms.domain.cms.CmsContent
+import com.pocketcms.domain.cms.CmsField
 import com.pocketcms.domain.cms.ConfigError
 import com.pocketcms.domain.cms.STARTER_CONFIG
 import com.pocketcms.domain.cms.appendEntry
+import com.pocketcms.domain.cms.flatten
+import com.pocketcms.domain.cms.itemData
+import com.pocketcms.domain.cms.referenceOptions
+import com.pocketcms.domain.content.ContentEngine
 import com.pocketcms.domain.cms.entryData
 import com.pocketcms.domain.cms.entryPath
 import com.pocketcms.domain.cms.newEntrySource
@@ -44,6 +49,9 @@ data class ContentUi(
     val folder: String = "",
     val entries: List<RepoEntry> = emptyList(),
     val creating: Boolean = false,
+    /** The list field being added to, or null when creating a whole entry. */
+    val listField: CmsField? = null,
+    val references: Map<String, List<String>> = emptyMap(),
     val openPath: String? = null,
     val error: String? = null,
 )
@@ -101,7 +109,10 @@ class ContentViewModel @Inject constructor(
     fun openFolder(folder: String) {
         _state.update { it.copy(folder = folder, entries = emptyList()) }
         run { project ->
-            val entries = files.list(project, folder)
+            val item = _state.value.selected
+            val entries = files.list(project, folder).filter {
+                if (it.isDirectory) item?.subfolders != false else it.name !in item?.exclude.orEmpty()
+            }
             _state.update { it.copy(entries = entries) }
         }
     }
@@ -126,7 +137,16 @@ class ContentViewModel @Inject constructor(
 
     fun open(path: String) = _state.update { it.copy(openPath = path, error = null) }
 
-    fun startCreating() = _state.update { it.copy(creating = true, error = null) }
+    fun startCreating(listField: CmsField? = null) {
+        val ui = _state.value
+        val config = ui.config ?: return
+        val item = ui.selected ?: return
+        _state.update { it.copy(creating = true, listField = listField, error = null) }
+        run { project ->
+            val references = referenceOptions(config, item.fields, project, files)
+            _state.update { it.copy(references = references) }
+        }
+    }
 
     private suspend fun saveNew(project: Project, path: String, source: String) {
         val now = System.currentTimeMillis()
@@ -139,34 +159,48 @@ class ContentViewModel @Inject constructor(
     }
 
     /** Creates a local draft from the form. Nothing is sent to GitHub. */
-    fun submit(values: Map<String, String>) {
+    fun submit(values: Map<String, Any?>) {
         val ui = _state.value
         val item = ui.selected ?: return
+        val listField = ui.listField
         run { project ->
-            val data = entryData(item.fields, values)
-            val path = if (item.isCollection) {
-                val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-                // A new entry goes into the folder being viewed.
-                val path = entryPath(item.copy(path = ui.folder), values, date, time)
-                pathProblem(path)?.let { throw ConfigError(it) }
-                val exists = drafts.find(project.id, project.branch, path) != null ||
-                    files.list(project, parentPath(path)).any { it.path == path }
-                if (exists) throw ConfigError("$path already exists. Change the title.")
-                saveNew(project, path, newEntrySource(path, data))
-                path
-            } else {
-                addToList(project, item.path, data)
-                item.path
+            val path = when {
+                listField != null -> {
+                    addToList(project, item.path) { path, source ->
+                        val record = itemData(listField, values)
+                        ContentEngine.appendRecord(path, source, listOf(listField.name), record)
+                            ?: ContentEngine.addKey(path, source, emptyList(), listField.name, listOf(record))
+                            ?: throw ConfigError("Couldn't add this safely. Use Source mode.")
+                    }
+                    item.path
+                }
+                item.isCollection -> {
+                    val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                    val data = entryData(item.fields, values)
+                    // A new entry goes into the folder being viewed.
+                    val path = entryPath(item.copy(path = ui.folder), flatten(values), date, time)
+                    pathProblem(path)?.let { throw ConfigError(it) }
+                    val exists = drafts.find(project.id, project.branch, path) != null ||
+                        files.list(project, parentPath(path)).any { it.path == path }
+                    if (exists) throw ConfigError("$path already exists. Change the title.")
+                    saveNew(project, path, newEntrySource(path, data))
+                    path
+                }
+                else -> {
+                    val data = entryData(item.fields, values)
+                    addToList(project, item.path) { path, source -> appendEntry(path, source, data) }
+                    item.path
+                }
             }
             _state.update { it.copy(creating = false, openPath = path) }
         }
     }
 
-    private suspend fun addToList(project: Project, path: String, data: Map<String, Any?>) {
+    private suspend fun addToList(project: Project, path: String, change: (String, String) -> String) {
         val opened = content.open(project, path)
         val format = TextFormat.of(opened.source)
-        val updated = appendEntry(path, format.normalize(opened.source), data)
+        val updated = change(path, format.normalize(opened.source))
         val now = System.currentTimeMillis()
         drafts.save(
             Draft(

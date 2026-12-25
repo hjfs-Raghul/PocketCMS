@@ -2,6 +2,13 @@
 
 Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 plus generic .pages.yml support (0.7.0).**
 
+## 1.1.0
+
+- Image fields, image lists (screenshots) and the Body image button open a selector: browse the phone (multiple files for lists) or pick an image already on the site.
+- Files from the phone are staged as pending uploads and publish only from Changes. Existing images are never overwritten.
+- Fixed the 1.0.0 build error in the Home screen (1.0.1).
+- Limits: 5 MB per image; no thumbnails in the selector; "Add item" dialogs for nested lists still take a typed path. Not yet compiled or tried on a device.
+
 ## 1.0.0 (BUILD 7)
 
 - Redesigned screens: brand colours, cards, Home shortcuts, readable titles, sticky editor bar

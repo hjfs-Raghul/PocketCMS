@@ -1,5 +1,15 @@
 package com.pocketcms.feature.editor
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.pocketcms.domain.cms.CmsMedia
+import com.pocketcms.domain.repository.MediaRepository
+import com.pocketcms.domain.usecase.pathProblem
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketcms.domain.cms.CmsContent
@@ -37,6 +47,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val MAX_PICKED = 5 * 1024 * 1024
+
 enum class EditorMode { VISUAL, SOURCE, PREVIEW }
 
 data class EditorUi(
@@ -73,6 +85,7 @@ class EditorViewModel @Inject constructor(
     private val cms: CmsProvider,
     private val files: FileRepository,
     private val settings: SettingsRepository,
+    private val uploads: MediaRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditorUi())
     val state = _state.asStateFlow()
@@ -233,27 +246,120 @@ class EditorViewModel @Inject constructor(
         if (_state.value.document?.error == null) apply(formatJson(_state.value.source), true)
     }
 
+    private suspend fun libraries(owner: Project): List<CmsMedia> = try {
+        cms.config(owner)?.media.orEmpty()
+    } catch (e: ConfigError) {
+        emptyList()
+    }
+
+    private suspend fun folders(owner: Project, libraries: List<CmsMedia>): List<String> =
+        libraries.map { it.input }.ifEmpty {
+            listOfNotNull(settings.settings.first().projectValues["media|${owner.id}"])
+        }
+
+    private suspend fun pendingUploads(owner: Project): List<String> =
+        drafts.observeDrafts(owner.id).first()
+            .filter { it.branch == owner.branch && it.status == DraftStatus.UPLOAD }
+            .map { it.path }
+
     /** Images from the configured media folders, or the folder chosen on the Media tab. */
     fun loadMedia() {
         val owner = project ?: return
+        _state.update { it.copy(notice = null) }
         viewModelScope.launch {
             try {
-                val libraries = try {
-                    cms.config(owner)?.media.orEmpty()
-                } catch (e: ConfigError) {
-                    emptyList()
-                }
-                val folders = libraries.map { it.input }.ifEmpty {
-                    listOfNotNull(settings.settings.first().projectValues["media|${owner.id}"])
-                }
-                val paths = folders.flatMap { files.list(owner, it) }
+                val libraries = libraries(owner)
+                val folders = folders(owner, libraries)
+                val published = folders.flatMap { files.list(owner, it) }
                     .filter { !it.isDirectory && fileKind(it.name) == "Image" }
-                    .map { publicPath(it.path, libraries) }
+                    .map { it.path }
+                // Images added but not yet published can be picked too.
+                val pending = pendingUploads(owner).filter { path -> folders.any { path.startsWith("$it/") } }
+                val paths = (published + pending).distinct().map { publicPath(it, libraries) }
                 _state.update { it.copy(media = paths) }
             } catch (e: RepoError) {
                 _state.update { it.copy(media = emptyList(), notice = e.message) }
             }
         }
+    }
+
+    /**
+     * Stages files chosen on the phone as pending uploads and returns their site paths.
+     * Nothing is sent until publishing.
+     */
+    fun uploadImages(context: Context, uris: List<Uri>, onDone: (List<String>) -> Unit) {
+        val owner = project ?: return
+        val key = _state.value.key
+        val resolver = context.applicationContext
+        viewModelScope.launch {
+            val added = mutableListOf<String>()
+            var problem: String? = null
+            try {
+                val libraries = libraries(owner)
+                val folder = folders(owner, libraries).firstOrNull()
+                if (folder == null) {
+                    problem = "Choose an image folder on the Media tab first."
+                } else {
+                    val prefix = if (folder.isEmpty()) "" else "$folder/"
+                    val taken = (files.list(owner, folder).map { it.path } + pendingUploads(owner))
+                        .map { it.lowercase() }.toMutableSet()
+                    for (uri in uris) {
+                        val picked = withContext(Dispatchers.IO) { readPicked(resolver, uri) }
+                        if (picked == null) {
+                            problem = "A file couldn't be read, or is over 5 MB. It was skipped."
+                            continue
+                        }
+                        val (name, bytes) = picked
+                        if (fileKind(name) != "Image") {
+                            problem = "$name isn't a supported image type. It was skipped."
+                            continue
+                        }
+                        // Never replace an existing image by accident.
+                        var path = prefix + name
+                        var number = 2
+                        while (path.lowercase() in taken) {
+                            path = prefix + name.substringBeforeLast('.') + "-$number." + name.substringAfterLast('.')
+                            number++
+                        }
+                        val invalid = pathProblem(path)
+                        if (invalid != null) {
+                            problem = invalid
+                            continue
+                        }
+                        uploads.stageUpload(owner, path, bytes, null)
+                        taken += path.lowercase()
+                        added += publicPath(path, libraries)
+                    }
+                }
+            } catch (e: RepoError) {
+                problem = e.message
+            }
+            // The user may have opened another file while this was running.
+            if (_state.value.key != key) return@launch
+            onDone(added)
+            _state.update { it.copy(notice = problem) }
+        }
+    }
+
+    private fun readPicked(context: Context, uri: Uri): Pair<String, ByteArray>? = try {
+        val resolver = context.contentResolver
+        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }?.substringAfterLast('/')?.replace(Regex("[^\\p{L}\\p{M}\\p{N}._-]+"), "-")
+        resolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16_384)
+            while (out.size() <= MAX_PICKED) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                out.write(buffer, 0, count)
+            }
+            if (name == null || out.size() > MAX_PICKED) null else name to out.toByteArray()
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
     }
 
     fun discard() {

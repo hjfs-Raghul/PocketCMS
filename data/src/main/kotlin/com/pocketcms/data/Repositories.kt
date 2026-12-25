@@ -22,6 +22,7 @@ import com.pocketcms.domain.repository.ContentRepository
 import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.FileRepository
 import com.pocketcms.domain.repository.ProjectRepository
+import com.pocketcms.domain.repository.PublishingRepository
 import com.pocketcms.domain.repository.RepositoryProvider
 import com.pocketcms.domain.repository.SettingsRepository
 import dagger.Binds
@@ -149,4 +150,7 @@ abstract class DataModule {
 
     @Binds
     abstract fun content(impl: DraftAwareContentRepository): ContentRepository
+
+    @Binds
+    abstract fun publishing(impl: GitPublishingRepository): PublishingRepository
 }

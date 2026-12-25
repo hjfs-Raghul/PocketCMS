@@ -2,6 +2,8 @@ package com.pocketcms.feature.content
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -30,11 +33,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.pocketcms.core.designsystem.LoadingState
 import com.pocketcms.domain.model.Draft
+import com.pocketcms.domain.model.DraftStatus
 import com.pocketcms.domain.model.FileTree
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.RepoEntry
 import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.repository.DraftRepository
+import com.pocketcms.domain.repository.FileRepository
 import com.pocketcms.domain.repository.ProjectRepository
 import com.pocketcms.domain.repository.RepositoryProvider
 import com.pocketcms.domain.repository.SettingsRepository
@@ -62,6 +67,7 @@ data class FilesUi(
     val drafts: List<Draft> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    val notice: String? = null,
 )
 
 @HiltViewModel
@@ -69,6 +75,7 @@ class FilesViewModel @Inject constructor(
     private val projects: ProjectRepository,
     private val repositories: RepositoryProvider,
     private val draftStore: DraftRepository,
+    private val files: FileRepository,
     settings: SettingsRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(FilesUi(loading = true))
@@ -158,6 +165,68 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    private fun draft(project: Project, path: String, revision: String?, original: String, text: String, status: DraftStatus) =
+        System.currentTimeMillis().let { now ->
+            Draft(project.id, project.branch, path, revision, original, text, now, now, status)
+        }
+
+    /** True when the path is already used by a listed file or a draft. */
+    private fun taken(path: String): Boolean {
+        val ui = _state.value
+        return ui.drafts.any { it.path == path } ||
+            ui.entries.any { it.path == path } ||
+            ui.tree?.entries.orEmpty().any { it.path == path }
+    }
+
+    fun create(path: String) {
+        val project = _state.value.project ?: return
+        if (taken(path)) {
+            _state.update { it.copy(notice = "$path already exists.") }
+            return
+        }
+        viewModelScope.launch {
+            draftStore.save(draft(project, path, null, "", "", DraftStatus.EDITING))
+            _state.update { it.copy(openPath = path, notice = null) }
+        }
+    }
+
+    fun delete(entry: RepoEntry) {
+        val project = _state.value.project ?: return
+        if (_state.value.drafts.any { it.path == entry.path }) {
+            _state.update { it.copy(notice = "Publish or discard the draft for ${entry.path} first.") }
+            return
+        }
+        viewModelScope.launch {
+            draftStore.save(draft(project, entry.path, entry.sha, "", "", DraftStatus.DELETED))
+            _state.update { it.copy(notice = "Marked for deletion. Publish it from Changes.") }
+        }
+    }
+
+    /** A move is a new file plus a deletion, both published from Changes. Text files only. */
+    fun move(entry: RepoEntry, target: String) {
+        val project = _state.value.project ?: return
+        val problem = when {
+            _state.value.drafts.any { it.path == entry.path } -> "Publish or discard the draft for ${entry.path} first."
+            taken(target) -> "$target already exists."
+            else -> null
+        }
+        if (problem != null) {
+            _state.update { it.copy(notice = problem) }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val file = files.read(project, entry.path)
+                val text = file.text ?: throw RepoError.Failed("Only text files under 1 MB can be moved here.")
+                draftStore.save(draft(project, target, null, "", text, DraftStatus.EDITING))
+                draftStore.save(draft(project, entry.path, file.sha, text, "", DraftStatus.DELETED))
+                _state.update { it.copy(notice = "Move prepared. Publish both changes together from Changes.") }
+            } catch (e: RepoError) {
+                _state.update { it.copy(notice = e.message) }
+            }
+        }
+    }
+
     fun switchBranch(branch: String) {
         val id = _state.value.project?.id ?: return
         viewModelScope.launch { projects.setBranch(id, branch) }
@@ -184,8 +253,31 @@ fun FilesScreen(
         return
     }
 
+    var creating by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<RepoEntry?>(null) }
+    var deleting by remember { mutableStateOf<RepoEntry?>(null) }
+    if (creating) {
+        val folder = if (ui.path.isEmpty()) "" else ui.path + "/"
+        PathDialog("New file", folder, { creating = false; viewModel.create(it) }, { creating = false })
+    }
+    moving?.let { entry ->
+        PathDialog("Rename or move", entry.path, { moving = null; viewModel.move(entry, it) }, { moving = null })
+    }
+    deleting?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${entry.name}?") },
+            text = { Text("It is removed from GitHub only when you publish this change.") },
+            confirmButton = { TextButton(onClick = { deleting = null; viewModel.delete(entry) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
-        BranchSelector(project.branch, ui.branches, viewModel::switchBranch)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            BranchSelector(project.branch, ui.branches, viewModel::switchBranch)
+            TextButton(onClick = { creating = true }, enabled = !ui.loading) { Text("New file") }
+        }
         OutlinedTextField(
             value = ui.query,
             onValueChange = viewModel::search,
@@ -193,6 +285,7 @@ fun FilesScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
+        ui.notice?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.primary) }
         ui.error?.let {
             Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { viewModel.openFolder(ui.path) }) { Text("Retry") }
@@ -215,7 +308,7 @@ fun FilesScreen(
                     items(ui.drafts, key = { "draft:" + it.path }) { draft ->
                         ListItem(
                             headlineContent = { Text(draft.path) },
-                            supportingContent = { Text("Draft · not published") },
+                            supportingContent = { Text("Pending change · not published") },
                             modifier = Modifier.clickable { viewModel.openFile(draft.path) },
                         )
                     }
@@ -227,13 +320,28 @@ fun FilesScreen(
                         supportingContent = {
                             Text(if (entry.isDirectory) "Folder" else "${fileKind(entry.name)} · ${entry.size} bytes")
                         },
-                        trailingContent = { if (entry.isDirectory) Text("›") },
+                        trailingContent = {
+                            if (entry.isDirectory) Text("›")
+                            else FileMenu(onMove = { moving = entry }, onDelete = { deleting = entry })
+                        },
                         modifier = Modifier.clickable {
                             if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.openFile(entry.path)
                         },
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FileMenu(onMove: () -> Unit, onDelete: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) { Text("⋮") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Rename or move") }, onClick = { open = false; onMove() })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
         }
     }
 }

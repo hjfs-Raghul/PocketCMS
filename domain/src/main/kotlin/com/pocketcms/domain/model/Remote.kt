@@ -20,7 +20,7 @@ data class RemoteRepo(
     val defaultBranch: String,
 )
 
-data class RepoEntry(val path: String, val isDirectory: Boolean, val size: Long) {
+data class RepoEntry(val path: String, val isDirectory: Boolean, val size: Long, val sha: String = "") {
     val name: String get() = path.substringAfterLast('/')
 }
 

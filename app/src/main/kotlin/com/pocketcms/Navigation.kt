@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
@@ -40,6 +41,7 @@ import com.pocketcms.feature.dashboard.DashboardScreen
 import com.pocketcms.feature.editor.EditorScreen
 import com.pocketcms.feature.onboarding.AccountCard
 import com.pocketcms.feature.projects.ProjectsScreen
+import com.pocketcms.feature.publishing.ChangesScreen
 import com.pocketcms.feature.settings.SettingsScreen
 
 /* The Media tab is added when that screen works (BUILD 6). */
@@ -47,6 +49,7 @@ private enum class Destination(val route: String, val label: String, val icon: I
     HOME("home", "Home", Icons.Filled.Home),
     PROJECTS("projects", "Projects", Icons.AutoMirrored.Filled.List),
     FILES("files", "Files", Icons.Filled.Menu),
+    CHANGES("changes", "Changes", Icons.Filled.Check),
     SETTINGS("settings", "Settings", Icons.Filled.Settings),
 }
 
@@ -104,6 +107,7 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                     composable(Destination.PROJECTS.route) {
                         ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
                     }
+                    composable(Destination.CHANGES.route) { ChangesScreen() }
                     composable(Destination.SETTINGS.route) { SettingsScreen(account = { AccountCard() }) }
                 }
             }

@@ -25,6 +25,7 @@ include(
     ":feature:onboarding",
     ":feature:content",
     ":feature:editor",
+    ":feature:publishing",
     ":feature:dashboard",
     ":feature:projects",
     ":feature:settings",

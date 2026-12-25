@@ -39,8 +39,9 @@ data class EditorUi(
     val notice: String? = null,
     val remoteChanged: Boolean = false,
     val fromCache: Boolean = false,
+    val isNew: Boolean = false,
 ) {
-    val changed: Boolean get() = source != original
+    val changed: Boolean get() = isNew || source != original
 }
 
 /** A null [draft] means the stored draft should be removed. */
@@ -80,8 +81,7 @@ class EditorViewModel @Inject constructor(
     private fun keyOf(project: Project, path: String) = "${project.id}|${project.branch}|$path"
 
     fun open(target: Project, path: String) {
-        val key = keyOf(target, path)
-        if (_state.value.key == key && _state.value.error == null && !_state.value.loading) return
+        // Always re-read: the draft may have been published or discarded since it was last open.
         load(target, path)
     }
 
@@ -116,6 +116,7 @@ class EditorViewModel @Inject constructor(
                     version = version,
                     remoteChanged = opened.remoteChanged,
                     fromCache = opened.fromCache,
+                    isNew = opened.revision == null,
                 )
             } catch (e: RepoError) {
                 _state.update { it.copy(loading = false, error = e.message) }
@@ -128,7 +129,8 @@ class EditorViewModel @Inject constructor(
         val owner = project ?: return
         if (current.loading || source == current.source) return
         _state.value = current.copy(source = source, document = ContentEngine.parse(current.path, source), notice = null)
-        val draft = if (source == current.original) null else {
+        // A new file stays a draft even while empty.
+        val draft = if (source == current.original && !current.isNew) null else {
             val now = System.currentTimeMillis()
             if (createdAt == 0L) createdAt = now
             Draft(
@@ -179,11 +181,13 @@ class EditorViewModel @Inject constructor(
     fun discard() {
         val owner = project ?: return
         val path = _state.value.path
+        val wasNew = _state.value.isNew
         saves.value = null
         createdAt = 0L
         viewModelScope.launch {
             writing.withLock { drafts.discard(owner.id, owner.branch, path) }
-            load(owner, path)
+            if (wasNew) _state.update { it.copy(error = "New file discarded. Go back to Files.") }
+            else load(owner, path)
         }
     }
 }

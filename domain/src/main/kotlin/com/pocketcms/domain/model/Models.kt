@@ -28,7 +28,7 @@ data class Dashboard(
 
 enum class ContentFormat { MARKDOWN, MARKDOWN_FRONT_MATTER, JSON, YAML, TOML, PLAIN_TEXT }
 
-enum class DraftStatus { EDITING, READY, CONFLICT }
+enum class DraftStatus { EDITING, READY, CONFLICT, DELETED }
 
 enum class ValidationStatus { UNCHECKED, VALID, INVALID }
 

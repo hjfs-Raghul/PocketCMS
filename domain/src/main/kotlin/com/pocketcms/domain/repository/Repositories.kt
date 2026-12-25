@@ -3,6 +3,10 @@ package com.pocketcms.domain.repository
 import com.pocketcms.domain.model.Account
 import com.pocketcms.domain.model.AppSettings
 import com.pocketcms.domain.model.Commit
+import com.pocketcms.domain.model.CommitDetail
+import com.pocketcms.domain.model.Conflict
+import com.pocketcms.domain.model.FileChange
+import com.pocketcms.domain.model.PublishOutcome
 import com.pocketcms.domain.model.ContentDocument
 import com.pocketcms.domain.model.Dashboard
 import com.pocketcms.domain.model.DeviceCode
@@ -49,6 +53,11 @@ interface RepositoryProvider {
     suspend fun listAllFiles(repository: String, branch: String): FileTree
     suspend fun readFile(repository: String, branch: String, path: String): RemoteFile
     suspend fun recentCommits(repository: String, branch: String): List<Commit>
+    /** 20 commits per page, newest first. */
+    suspend fun history(repository: String, branch: String, page: Int): List<Commit>
+    suspend fun commitDetail(repository: String, sha: String): CommitDetail
+    /** Commits all changes at once, or nothing if any file conflicts. Only for explicit user actions. */
+    suspend fun publish(repository: String, branch: String, changes: List<FileChange>, message: String): PublishOutcome
 }
 
 interface FileRepository {
@@ -76,7 +85,9 @@ interface DraftRepository {
 
 interface PublishingRepository {
     /** Must only be called from an explicit user action. */
-    suspend fun publish(drafts: List<Draft>, message: String): String
+    suspend fun publish(project: Project, selected: List<Draft>, message: String): PublishOutcome
+    /** Re-bases a draft onto the current GitHub version so the user's text replaces it on next publish. */
+    suspend fun keepMine(draft: Draft, conflict: Conflict)
 }
 
 interface MediaRepository {

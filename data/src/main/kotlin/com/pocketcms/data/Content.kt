@@ -47,6 +47,9 @@ class DraftAwareContentRepository @Inject constructor(
 ) : ContentRepository {
     override suspend fun open(project: Project, path: String): OpenedContent {
         val draft = drafts.find(project.id, project.branch, path)
+        if (draft?.status == DraftStatus.DELETED) {
+            throw RepoError.Failed("Marked for deletion. Discard it in Changes to keep the file.")
+        }
         val remote: RemoteFile? = try {
             files.read(project, path)
         } catch (e: RepoError) {
@@ -56,7 +59,8 @@ class DraftAwareContentRepository @Inject constructor(
             return OpenedContent(
                 draft.originalSource, draft.modifiedSource, draft.originalRevision, draft.createdAt,
                 remoteChanged = remote != null && remote.sha != draft.originalRevision,
-                fromCache = remote == null || remote.fromCache,
+                // A new file has no remote copy, which does not mean we are offline.
+                fromCache = draft.originalRevision != null && (remote == null || remote.fromCache),
             )
         }
         val text = remote?.text ?: throw RepoError.Failed("Binary or larger than 1 MB, so it can't be edited here.")

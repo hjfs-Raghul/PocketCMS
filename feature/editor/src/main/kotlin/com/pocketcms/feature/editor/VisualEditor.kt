@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.pocketcms.domain.content.Field
 import com.pocketcms.domain.content.FieldType
+import com.pocketcms.domain.model.ContentFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -51,7 +52,8 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
                     Column(Modifier.fillMaxWidth().padding(start = indent)) { FieldControl(field, viewModel) }
                 }
             }
-            document.body?.let { BodyEditor(it, viewModel::setBody) }
+            val markdown = document.format != ContentFormat.PLAIN_TEXT
+            document.body?.let { BodyEditor(it, markdown, viewModel::setBody) }
         }
     }
 }
@@ -162,7 +164,7 @@ private fun ListControl(field: Field, viewModel: EditorViewModel) {
 }
 
 @Composable
-private fun BodyEditor(body: String, onChange: (String) -> Unit) {
+private fun BodyEditor(body: String, markdown: Boolean, onChange: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(body)) }
     fun push(next: TextFieldValue) {
         val changed = next.text != value.text
@@ -183,7 +185,7 @@ private fun BodyEditor(body: String, onChange: (String) -> Unit) {
         push(TextFieldValue(text, TextRange(cursor + prefix.length)))
     }
     Text("Body", style = MaterialTheme.typography.titleMedium)
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
+    if (markdown) Row(Modifier.horizontalScroll(rememberScrollState())) {
         TextButton(onClick = { wrap("**", "**") }) { Text("Bold") }
         TextButton(onClick = { wrap("_", "_") }) { Text("Italic") }
         TextButton(onClick = { prefixLine("## ") }) { Text("Heading") }

@@ -5,7 +5,11 @@ import com.pocketcms.core.database.ConnectedAccountEntity
 import com.pocketcms.core.security.TokenStore
 import com.pocketcms.core.security.Tokens
 import com.pocketcms.domain.model.Account
+import com.pocketcms.domain.model.ChangedFile
 import com.pocketcms.domain.model.Commit
+import com.pocketcms.domain.model.CommitDetail
+import com.pocketcms.domain.model.FileChange
+import com.pocketcms.domain.model.PublishOutcome
 import com.pocketcms.domain.model.DeviceCode
 import com.pocketcms.domain.model.FileTree
 import com.pocketcms.domain.model.RemoteFile
@@ -189,13 +193,13 @@ class GitHubRepositoryProvider @Inject constructor(
             val json = contents(auth, repository, branch, path) as? JsonArray
                 ?: throw RepoError.Failed("That path is not a folder.")
             val items = GithubJson.decodeFromJsonElement(ListSerializer(ContentDto.serializer()), json)
-            sortEntries(items.map { RepoEntry(it.path, it.type == "dir", it.size) })
+            sortEntries(items.map { RepoEntry(it.path, it.type == "dir", it.size, it.sha) })
         }
 
     override suspend fun listAllFiles(repository: String, branch: String): FileTree = session.call { auth ->
         val dto = api.tree(auth, repoPath(repository), encodeSegment(branch))
         FileTree(
-            dto.tree.filter { it.type == "blob" }.map { RepoEntry(it.path, false, it.size) },
+            dto.tree.filter { it.type == "blob" }.map { RepoEntry(it.path, false, it.size, it.sha) },
             dto.truncated,
         )
     }
@@ -227,4 +231,30 @@ class GitHubRepositoryProvider @Inject constructor(
             if (e.code() == 409) emptyList() else throw e
         }
     }
+
+    override suspend fun history(repository: String, branch: String, page: Int): List<Commit> = session.call { auth ->
+        api.history(auth, repoPath(repository), branch, page).map { toCommit(it.sha, it.commit) }
+    }
+
+    override suspend fun commitDetail(repository: String, sha: String): CommitDetail = session.call { auth ->
+        val dto = api.commitDetail(auth, repoPath(repository), sha)
+        CommitDetail(
+            toCommit(dto.sha, dto.commit),
+            dto.commit.author?.name.orEmpty(),
+            dto.files.map { ChangedFile(it.filename, it.status, it.additions, it.deletions, it.patch) },
+        )
+    }
+
+    override suspend fun publish(
+        repository: String,
+        branch: String,
+        changes: List<FileChange>,
+        message: String,
+    ): PublishOutcome = session.call { auth -> Publisher(api, auth, repository, branch).publish(changes, message) }
+
+    private fun toCommit(sha: String, body: CommitBodyDto) = Commit(
+        sha.take(7),
+        body.message.lineSequence().first(),
+        Instant.parse(body.committer.date).toEpochMilli(),
+    )
 }

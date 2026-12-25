@@ -3,6 +3,9 @@ package com.pocketcms.integrations.github
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import retrofit2.http.Body
+import retrofit2.http.PATCH
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
@@ -67,16 +70,46 @@ data class ContentDto(
 data class BlobDto(val content: String)
 
 @Serializable
-data class TreeItemDto(val path: String, val type: String, val size: Long = 0)
+data class TreeItemDto(
+    val path: String,
+    val type: String,
+    val size: Long = 0,
+    val sha: String = "",
+    val mode: String = "100644",
+)
 
 @Serializable
 data class TreeDto(val tree: List<TreeItemDto>, val truncated: Boolean = false)
 
 @Serializable
+data class AuthorDto(val name: String = "")
+
+@Serializable
+data class ShaDto(val sha: String)
+
+@Serializable
+data class RefDto(@SerialName("object") val target: ShaDto)
+
+@Serializable
+data class GitCommitDto(val tree: ShaDto)
+
+@Serializable
+data class CommitFileDto(
+    val filename: String,
+    val status: String,
+    val additions: Int = 0,
+    val deletions: Int = 0,
+    val patch: String? = null,
+)
+
+@Serializable
+data class CommitDetailDto(val sha: String, val commit: CommitBodyDto, val files: List<CommitFileDto> = emptyList())
+
+@Serializable
 data class CommitterDto(val date: String)
 
 @Serializable
-data class CommitBodyDto(val message: String, val committer: CommitterDto)
+data class CommitBodyDto(val message: String, val committer: CommitterDto, val author: AuthorDto? = null)
 
 @Serializable
 data class CommitDto(val sha: String, val commit: CommitBodyDto)
@@ -107,7 +140,7 @@ interface GithubAuthApi {
     ): TokenDto
 }
 
-/** api.github.com, read-only in this build. Path arguments marked encoded must be pre-encoded. */
+/** api.github.com. Path arguments marked encoded must be pre-encoded. */
 interface GithubApi {
     @GET("user")
     suspend fun user(@Header("Authorization") auth: String): UserDto
@@ -164,4 +197,62 @@ interface GithubApi {
         @Path("repo", encoded = true) repo: String,
         @Query("sha") branch: String,
     ): List<CommitDto>
+
+    @GET("repos/{repo}/commits?per_page=20")
+    suspend fun history(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Query("sha") branch: String,
+        @Query("page") page: Int,
+    ): List<CommitDto>
+
+    @GET("repos/{repo}/commits/{sha}")
+    suspend fun commitDetail(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Path("sha") sha: String,
+    ): CommitDetailDto
+
+    @GET("repos/{repo}/git/ref/heads/{branch}")
+    suspend fun ref(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Path("branch", encoded = true) branch: String,
+    ): RefDto
+
+    @GET("repos/{repo}/git/commits/{sha}")
+    suspend fun gitCommit(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Path("sha") sha: String,
+    ): GitCommitDto
+
+    @GET("repos/{repo}/git/trees/{sha}")
+    suspend fun treeLevel(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Path("sha") sha: String,
+    ): TreeDto
+
+    @POST("repos/{repo}/git/trees")
+    suspend fun createTree(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Body body: JsonObject,
+    ): ShaDto
+
+    @POST("repos/{repo}/git/commits")
+    suspend fun createCommit(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Body body: JsonObject,
+    ): ShaDto
+
+    @PATCH("repos/{repo}/git/refs/heads/{branch}")
+    suspend fun updateRef(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Path("branch", encoded = true) branch: String,
+        @Body body: JsonObject,
+    ): RefDto
 }

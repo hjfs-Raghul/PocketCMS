@@ -26,6 +26,7 @@ include(
     ":feature:content",
     ":feature:editor",
     ":feature:publishing",
+    ":feature:media",
     ":feature:dashboard",
     ":feature:projects",
     ":feature:settings",

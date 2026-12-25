@@ -18,8 +18,8 @@ android {
         applicationId = "com.pocketcms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.6.0"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${publicId("POCKETCMS_GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${publicId("POCKETCMS_GITHUB_APP_SLUG")}\"")
     }
@@ -44,6 +44,7 @@ dependencies {
     implementation(project(":feature:content"))
     implementation(project(":feature:editor"))
     implementation(project(":feature:publishing"))
+    implementation(project(":feature:media"))
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:projects"))
     implementation(project(":feature:settings"))

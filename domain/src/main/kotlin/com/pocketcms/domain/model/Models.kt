@@ -6,6 +6,8 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val githubClientId: String = "",
     val selectedProjectId: String? = null,
+    /** Per-project values keyed "name|projectId". */
+    val projectValues: Map<String, String> = emptyMap(),
 )
 
 /** Provider-independent project. [repository] is "owner/name" for GitHub. */
@@ -28,7 +30,7 @@ data class Dashboard(
 
 enum class ContentFormat { MARKDOWN, MARKDOWN_FRONT_MATTER, JSON, YAML, TOML, PLAIN_TEXT }
 
-enum class DraftStatus { EDITING, READY, CONFLICT, DELETED }
+enum class DraftStatus { EDITING, READY, CONFLICT, DELETED, UPLOAD }
 
 enum class ValidationStatus { UNCHECKED, VALID, INVALID }
 

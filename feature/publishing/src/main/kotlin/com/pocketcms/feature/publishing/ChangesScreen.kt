@@ -111,6 +111,7 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
             }
             if (open == draft.path) {
                 if (draft.status == DraftStatus.DELETED) Text("This file will be deleted.")
+                else if (draft.status == DraftStatus.UPLOAD) Text("Image upload.")
                 else {
                     val diff = remember(draft) { diffLines(clean(draft.originalSource), clean(draft.modifiedSource)) }
                     if (diff.isEmpty()) Text("No line changes (empty file or line endings only).")
@@ -156,6 +157,7 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
 
 private fun kindOf(draft: Draft) = when {
     draft.status == DraftStatus.DELETED -> "Delete"
+    draft.status == DraftStatus.UPLOAD -> "Upload"
     draft.originalRevision == null -> "New file"
     else -> "Modified"
 }
@@ -169,6 +171,7 @@ private fun ConflictCard(conflict: Conflict, draft: Draft?, viewModel: ChangesVi
         val theirs = conflict.remoteText
         when {
             conflict.remoteRevision == null -> Text("Deleted or missing on GitHub.")
+            draft.status == DraftStatus.UPLOAD -> Text("A different image is at this path on GitHub.")
             theirs == null -> Text("The GitHub version is binary or too large to show.")
             draft.status == DraftStatus.DELETED -> {
                 Text("You are deleting it, but it changed. Current version:")

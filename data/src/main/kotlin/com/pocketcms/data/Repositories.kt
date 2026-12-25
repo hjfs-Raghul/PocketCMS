@@ -15,10 +15,13 @@ import com.pocketcms.domain.model.Commit
 import com.pocketcms.domain.model.Dashboard
 import com.pocketcms.domain.model.RemoteFile
 import com.pocketcms.domain.model.RemoteRepo
+import com.pocketcms.domain.model.RepoEntry
 import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.ThemeMode
+import com.pocketcms.domain.repository.CmsProvider
 import com.pocketcms.domain.repository.ContentRepository
+import com.pocketcms.domain.repository.MediaRepository
 import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.FileRepository
 import com.pocketcms.domain.repository.ProjectRepository
@@ -104,6 +107,24 @@ class CachingFileRepository @Inject constructor(
         val text = cached?.content ?: throw e
         RemoteFile(path, cached.sha, text.toByteArray().size.toLong(), text, fromCache = true)
     }
+
+    override suspend fun list(project: Project, path: String): List<RepoEntry> {
+        val key = "dir:$path"
+        return try {
+            val entries = remote.listDirectory(project.repository, project.branch, path)
+            val saved = entries.joinToString("\n") { "${it.isDirectory}\t${it.size}\t${it.sha}\t${it.path}" }
+            dao.cacheFile(CachedFileEntity(project.id, project.branch, key, "", saved, System.currentTimeMillis()))
+            entries
+        } catch (e: RepoError.NotFound) {
+            emptyList()
+        } catch (e: RepoError.Offline) {
+            val saved = dao.cachedFile(project.id, project.branch, key)?.content ?: throw e
+            saved.lines().filter { it.isNotEmpty() }.map {
+                val (folder, size, sha, name) = it.split('\t', limit = 4)
+                RepoEntry(name, folder.toBoolean(), size.toLong(), sha)
+            }
+        }
+    }
 }
 
 private val Context.settingsStore by preferencesDataStore("settings")
@@ -121,12 +142,16 @@ class DataStoreSettingsRepository @Inject constructor(
                 themeMode = ThemeMode.entries.firstOrNull { it.name == p[THEME] } ?: ThemeMode.SYSTEM,
                 githubClientId = p[CLIENT_ID].orEmpty(),
                 selectedProjectId = p[SELECTED],
+                projectValues = p.asMap().entries
+                    .filter { "|" in it.key.name }
+                    .associate { it.key.name to it.value.toString() },
             )
         }
 
     override suspend fun setThemeMode(mode: ThemeMode) = put(THEME, mode.name)
     override suspend fun setGithubClientId(clientId: String) = put(CLIENT_ID, clientId)
     override suspend fun selectProject(projectId: String?) = put(SELECTED, projectId)
+    override suspend fun setProjectValue(key: String, value: String) = put(stringPreferencesKey(key), value)
 
     private suspend fun put(key: Preferences.Key<String>, value: String?) {
         context.settingsStore.edit { if (value == null) it.remove(key) else it[key] = value }
@@ -153,4 +178,10 @@ abstract class DataModule {
 
     @Binds
     abstract fun publishing(impl: GitPublishingRepository): PublishingRepository
+
+    @Binds
+    abstract fun cms(impl: RepositoryCmsProvider): CmsProvider
+
+    @Binds
+    abstract fun media(impl: LocalMediaRepository): MediaRepository
 }

@@ -11,6 +11,7 @@ import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.repository.ContentRepository
 import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.FileRepository
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,8 +38,11 @@ class RoomDraftRepository @Inject constructor(private val dao: ProjectDao) : Dra
         )
     }
 
-    override suspend fun discard(projectId: String, branch: String, path: String) =
+    override suspend fun discard(projectId: String, branch: String, path: String) {
+        val draft = dao.draft(projectId, branch, path)
+        if (draft?.status == DraftStatus.UPLOAD.name) File(draft.modifiedSource).delete()
         dao.deleteDraft(projectId, branch, path)
+    }
 }
 
 class DraftAwareContentRepository @Inject constructor(
@@ -50,6 +54,7 @@ class DraftAwareContentRepository @Inject constructor(
         if (draft?.status == DraftStatus.DELETED) {
             throw RepoError.Failed("Marked for deletion. Discard it in Changes to keep the file.")
         }
+        if (draft?.status == DraftStatus.UPLOAD) throw RepoError.Failed("This is a pending image upload.")
         val remote: RemoteFile? = try {
             files.read(project, path)
         } catch (e: RepoError) {

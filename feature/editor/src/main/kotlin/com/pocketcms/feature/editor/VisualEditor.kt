@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,17 +50,17 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
             document.fields.forEach { field ->
                 key(field.path) {
                     val indent = (12 * (field.path.size - 1).coerceAtLeast(0)).dp
-                    Column(Modifier.fillMaxWidth().padding(start = indent)) { FieldControl(field, viewModel) }
+                    Column(Modifier.fillMaxWidth().padding(start = indent)) { FieldControl(field, ui.media, viewModel) }
                 }
             }
             val markdown = document.format != ContentFormat.PLAIN_TEXT
-            document.body?.let { BodyEditor(it, markdown, viewModel::setBody) }
+            document.body?.let { BodyEditor(it, markdown, ui.media, viewModel::loadMedia, viewModel::setBody) }
         }
     }
 }
 
 @Composable
-private fun FieldControl(field: Field, viewModel: EditorViewModel) {
+private fun FieldControl(field: Field, media: List<String>?, viewModel: EditorViewModel) {
     when (field.type) {
         FieldType.GROUP -> Text(field.label, style = MaterialTheme.typography.titleMedium)
         FieldType.LOCKED -> Text("${field.label}: edit in Source mode", style = MaterialTheme.typography.bodySmall)
@@ -74,6 +75,15 @@ private fun FieldControl(field: Field, viewModel: EditorViewModel) {
         }
         FieldType.LIST -> ListControl(field, viewModel)
         FieldType.DATE -> DateControl(field, viewModel)
+        FieldType.IMAGE -> {
+            var picking by remember { mutableStateOf(false) }
+            // Keyed on the value so a picked image shows in the text field.
+            key(field.value) {
+                TextControl(field.label, field.value, field.type) { viewModel.setField(field.path, it) }
+            }
+            TextButton(onClick = { picking = true; viewModel.loadMedia() }) { Text("Choose from media") }
+            if (picking) MediaPicker(media, { viewModel.setField(field.path, it); picking = false }) { picking = false }
+        }
         else -> TextControl(field.label, field.value, field.type) { viewModel.setField(field.path, it) }
     }
 }
@@ -164,7 +174,14 @@ private fun ListControl(field: Field, viewModel: EditorViewModel) {
 }
 
 @Composable
-private fun BodyEditor(body: String, markdown: Boolean, onChange: (String) -> Unit) {
+private fun BodyEditor(
+    body: String,
+    markdown: Boolean,
+    media: List<String>?,
+    loadMedia: () -> Unit,
+    onChange: (String) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
     var value by remember { mutableStateOf(TextFieldValue(body)) }
     fun push(next: TextFieldValue) {
         val changed = next.text != value.text
@@ -191,11 +208,31 @@ private fun BodyEditor(body: String, markdown: Boolean, onChange: (String) -> Un
         TextButton(onClick = { prefixLine("## ") }) { Text("Heading") }
         TextButton(onClick = { prefixLine("- ") }) { Text("List") }
         TextButton(onClick = { wrap("[", "](url)") }) { Text("Link") }
+        TextButton(onClick = { picking = true; loadMedia() }) { Text("Image") }
     }
+    if (picking) MediaPicker(media, { wrap("![", "]($it)"); picking = false }) { picking = false }
     OutlinedTextField(
         value = value,
         onValueChange = ::push,
         minLines = 10,
         modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun MediaPicker(media: List<String>?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose image") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    media == null -> Text("Loading…")
+                    media.isEmpty() -> Text("No images found. Set a folder on the Media tab.")
+                    else -> media.forEach { path -> TextButton(onClick = { onPick(path) }) { Text(path) } }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

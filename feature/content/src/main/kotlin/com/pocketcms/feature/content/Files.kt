@@ -142,7 +142,7 @@ class FilesViewModel @Inject constructor(
     fun openFolder(path: String) {
         _state.update { it.copy(path = path, entries = emptyList(), openPath = null, query = "") }
         load { project ->
-            val entries = repositories.listDirectory(project.repository, project.branch, path)
+            val entries = files.list(project, path)
             _state.update { it.copy(entries = entries) }
         }
     }
@@ -227,6 +227,24 @@ class FilesViewModel @Inject constructor(
         }
     }
 
+    fun duplicate(entry: RepoEntry, target: String) {
+        val project = _state.value.project ?: return
+        if (taken(target)) {
+            _state.update { it.copy(notice = "$target already exists.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val text = files.read(project, entry.path).text
+                    ?: throw RepoError.Failed("Only text files under 1 MB can be duplicated.")
+                draftStore.save(draft(project, target, null, "", text, DraftStatus.EDITING))
+                _state.update { it.copy(openPath = target, notice = null) }
+            } catch (e: RepoError) {
+                _state.update { it.copy(notice = e.message) }
+            }
+        }
+    }
+
     fun switchBranch(branch: String) {
         val id = _state.value.project?.id ?: return
         viewModelScope.launch { projects.setBranch(id, branch) }
@@ -256,6 +274,10 @@ fun FilesScreen(
     var creating by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<RepoEntry?>(null) }
     var deleting by remember { mutableStateOf<RepoEntry?>(null) }
+    var copying by remember { mutableStateOf<RepoEntry?>(null) }
+    copying?.let { entry ->
+        PathDialog("Duplicate as new file", entry.path, { copying = null; viewModel.duplicate(entry, it) }, { copying = null })
+    }
     if (creating) {
         val folder = if (ui.path.isEmpty()) "" else ui.path + "/"
         PathDialog("New file", folder, { creating = false; viewModel.create(it) }, { creating = false })
@@ -322,7 +344,7 @@ fun FilesScreen(
                         },
                         trailingContent = {
                             if (entry.isDirectory) Text("›")
-                            else FileMenu(onMove = { moving = entry }, onDelete = { deleting = entry })
+                            else FileMenu({ copying = entry }, { moving = entry }, { deleting = entry })
                         },
                         modifier = Modifier.clickable {
                             if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.openFile(entry.path)
@@ -335,11 +357,12 @@ fun FilesScreen(
 }
 
 @Composable
-private fun FileMenu(onMove: () -> Unit, onDelete: () -> Unit) {
+private fun FileMenu(onCopy: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) { Text("⋮") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Duplicate") }, onClick = { open = false; onCopy() })
             DropdownMenuItem(text = { Text("Rename or move") }, onClick = { open = false; onMove() })
             DropdownMenuItem(text = { Text("Delete") }, onClick = { open = false; onDelete() })
         }

@@ -39,4 +39,5 @@ sealed class RepoError(message: String) : Exception(message) {
     class Offline : RepoError("Can't reach GitHub. Check your connection.")
     class SignInRequired : RepoError("Your GitHub session has ended. Sign in again.")
     class Failed(message: String) : RepoError(message)
+    class NotFound : RepoError("Not found, or the app has no access to it.")
 }

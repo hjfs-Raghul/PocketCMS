@@ -1,6 +1,8 @@
 package com.pocketcms.domain.repository
 
+import com.pocketcms.domain.cms.CmsConfig
 import com.pocketcms.domain.model.Account
+import com.pocketcms.domain.model.WorkflowRun
 import com.pocketcms.domain.model.AppSettings
 import com.pocketcms.domain.model.Commit
 import com.pocketcms.domain.model.CommitDetail
@@ -35,6 +37,7 @@ interface SettingsRepository {
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setGithubClientId(clientId: String)
     suspend fun selectProject(projectId: String?)
+    suspend fun setProjectValue(key: String, value: String)
 }
 
 interface AuthenticationProvider {
@@ -56,6 +59,8 @@ interface RepositoryProvider {
     /** 20 commits per page, newest first. */
     suspend fun history(repository: String, branch: String, page: Int): List<Commit>
     suspend fun commitDetail(repository: String, sha: String): CommitDetail
+    suspend fun readBytes(repository: String, sha: String): ByteArray
+    suspend fun workflowRuns(repository: String, branch: String): List<WorkflowRun>
     /** Commits all changes at once, or nothing if any file conflicts. Only for explicit user actions. */
     suspend fun publish(repository: String, branch: String, changes: List<FileChange>, message: String): PublishOutcome
 }
@@ -63,12 +68,15 @@ interface RepositoryProvider {
 interface FileRepository {
     /** Falls back to the last downloaded copy when offline. */
     suspend fun read(project: Project, path: String): RemoteFile
+    /** A missing folder is an empty list. */
+    suspend fun list(project: Project, path: String): List<RepoEntry>
 }
 
 /* Contracts for later builds. No implementations yet; signatures may grow. */
 
 interface CmsProvider {
-    suspend fun supports(repository: String, branch: String): Boolean
+    /** null when the repository has no .pages.yml. A local draft of it wins. */
+    suspend fun config(project: Project): CmsConfig?
 }
 
 interface ContentRepository {
@@ -91,5 +99,6 @@ interface PublishingRepository {
 }
 
 interface MediaRepository {
-    suspend fun list(projectId: String, directory: String): List<String>
+    /** Keeps the image on the device as a pending change. Nothing is sent until publishing. */
+    suspend fun stageUpload(project: Project, path: String, bytes: ByteArray, baseRevision: String?)
 }

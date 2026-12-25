@@ -16,6 +16,7 @@ import com.pocketcms.domain.model.RemoteFile
 import com.pocketcms.domain.model.RemoteRepo
 import com.pocketcms.domain.model.RepoEntry
 import com.pocketcms.domain.model.RepoError
+import com.pocketcms.domain.model.WorkflowRun
 import com.pocketcms.domain.repository.AuthenticationProvider
 import com.pocketcms.domain.repository.RepositoryProvider
 import com.pocketcms.domain.usecase.MAX_VIEW_BYTES
@@ -58,7 +59,7 @@ private suspend fun <T> guarded(block: suspend () -> T): T = try {
         e.code() == 401 -> RepoError.SignInRequired()
         limited -> RepoError.Failed("GitHub rate limit reached. Try again later.")
         e.code() == 403 -> RepoError.Failed("The GitHub App doesn't have permission for this.")
-        e.code() == 404 -> RepoError.Failed("Not found, or the app has no access to it.")
+        e.code() == 404 -> RepoError.NotFound()
         else -> RepoError.Failed("GitHub request failed (HTTP ${e.code()}).")
     }
 }
@@ -257,4 +258,20 @@ class GitHubRepositoryProvider @Inject constructor(
         body.message.lineSequence().first(),
         Instant.parse(body.committer.date).toEpochMilli(),
     )
+
+    override suspend fun readBytes(repository: String, sha: String): ByteArray = session.call { auth ->
+        java.util.Base64.getMimeDecoder().decode(api.blob(auth, repoPath(repository), sha).content)
+    }
+
+    override suspend fun workflowRuns(repository: String, branch: String): List<WorkflowRun> = session.call { auth ->
+        api.runs(auth, repoPath(repository), branch).runs.map {
+            WorkflowRun(
+                it.name ?: "Workflow",
+                it.conclusion ?: it.status,
+                it.url,
+                it.headSha.take(7),
+                Instant.parse(it.createdAt).toEpochMilli(),
+            )
+        }
+    }
 }

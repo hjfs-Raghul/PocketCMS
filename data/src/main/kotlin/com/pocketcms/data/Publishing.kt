@@ -11,6 +11,7 @@ import com.pocketcms.domain.repository.DraftRepository
 import com.pocketcms.domain.repository.ProjectRepository
 import com.pocketcms.domain.repository.PublishingRepository
 import com.pocketcms.domain.repository.RepositoryProvider
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
@@ -27,11 +28,15 @@ class GitPublishingRepository @Inject constructor(
     override suspend fun publish(project: Project, selected: List<Draft>, message: String): PublishOutcome =
         lock.withLock {
             val changes = selected.map {
-                FileChange(
-                    it.path,
-                    if (it.status == DraftStatus.DELETED) null else it.modifiedSource,
-                    it.originalRevision,
-                )
+                when (it.status) {
+                    DraftStatus.DELETED -> FileChange(it.path, null, it.originalRevision)
+                    DraftStatus.UPLOAD -> {
+                        val file = File(it.modifiedSource)
+                        if (!file.exists()) throw RepoError.Failed("The upload for ${it.path} is gone. Discard and add it again.")
+                        FileChange(it.path, null, it.originalRevision, file.readBytes())
+                    }
+                    else -> FileChange(it.path, it.modifiedSource, it.originalRevision)
+                }
             }
             val outcome = remote.publish(project.repository, project.branch, changes, message)
             if (outcome is PublishOutcome.Published) {
@@ -52,7 +57,8 @@ class GitPublishingRepository @Inject constructor(
         }
 
     override suspend fun keepMine(draft: Draft, conflict: Conflict) {
-        if (conflict.remoteRevision != null && conflict.remoteText == null) {
+        val isText = draft.status != DraftStatus.UPLOAD && draft.status != DraftStatus.DELETED
+        if (isText && conflict.remoteRevision != null && conflict.remoteText == null) {
             throw RepoError.Failed("The GitHub version is binary or too large, so it can't be replaced here.")
         }
         // Deleting something already deleted needs no draft.

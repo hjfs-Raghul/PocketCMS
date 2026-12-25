@@ -106,6 +106,19 @@ data class CommitFileDto(
 data class CommitDetailDto(val sha: String, val commit: CommitBodyDto, val files: List<CommitFileDto> = emptyList())
 
 @Serializable
+data class RunDto(
+    val name: String? = null,
+    val status: String = "",
+    val conclusion: String? = null,
+    @SerialName("html_url") val url: String,
+    @SerialName("head_sha") val headSha: String,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class RunsDto(@SerialName("workflow_runs") val runs: List<RunDto>)
+
+@Serializable
 data class CommitterDto(val date: String)
 
 @Serializable
@@ -255,4 +268,18 @@ interface GithubApi {
         @Path("branch", encoded = true) branch: String,
         @Body body: JsonObject,
     ): RefDto
+
+    @GET("repos/{repo}/actions/runs?per_page=5")
+    suspend fun runs(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Query("branch") branch: String,
+    ): RunsDto
+
+    @POST("repos/{repo}/git/blobs")
+    suspend fun createBlob(
+        @Header("Authorization") auth: String,
+        @Path("repo", encoded = true) repo: String,
+        @Body body: JsonObject,
+    ): ShaDto
 }

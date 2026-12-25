@@ -1,6 +1,18 @@
 package com.pocketcms.feature.dashboard
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.pocketcms.domain.model.WorkflowRun
+import com.pocketcms.domain.repository.RepositoryProvider
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,9 +63,19 @@ data class SyncState(val running: Boolean = false, val error: String? = null)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val projects: ProjectRepository,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     auth: AuthenticationProvider,
+    private val remote: RepositoryProvider,
 ) : ViewModel() {
+    private val _runs = MutableStateFlow<List<WorkflowRun>>(emptyList())
+    val runs = _runs.asStateFlow()
+    val websites = settings.settings.map { it.projectValues }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun setWebsite(projectId: String, url: String) {
+        viewModelScope.launch { settings.setProjectValue("site|$projectId", url.trim()) }
+    }
+
     private val selectedId = combine(projects.observeProjects(), settings.settings) { list, s ->
         resolveSelection(s.selectedProjectId, list.map { it.id })
     }.distinctUntilChanged()
@@ -88,8 +110,12 @@ class DashboardViewModel @Inject constructor(
 
     private suspend fun sync(projectId: String) {
         _sync.value = SyncState(running = true)
+        _runs.value = emptyList()
         _sync.value = try {
             projects.refresh(projectId)
+            projects.observeDashboard(projectId).first()?.project?.let {
+                _runs.value = remote.workflowRuns(it.repository, it.branch)
+            }
             SyncState()
         } catch (e: RepoError) {
             SyncState(error = e.message)
@@ -101,6 +127,8 @@ class DashboardViewModel @Inject constructor(
 fun DashboardScreen(account: @Composable () -> Unit, viewModel: DashboardViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sync by viewModel.sync.collectAsStateWithLifecycle()
+    val runs by viewModel.runs.collectAsStateWithLifecycle()
+    val values by viewModel.websites.collectAsStateWithLifecycle()
     val s = state
     if (s is DashboardState.Loading) return LoadingState()
     val ready = s as? DashboardState.Ready
@@ -129,6 +157,22 @@ fun DashboardScreen(account: @Composable () -> Unit, viewModel: DashboardViewMod
             }
             item { SectionCard("Pending drafts") { Text("${d.pendingDrafts}") } }
             item {
+                SectionCard("Website") {
+                    WebsiteControl(d.project.id, values["site|${d.project.id}"].orEmpty(), viewModel::setWebsite)
+                }
+            }
+            item {
+                SectionCard("Deployments and workflow runs") {
+                    if (runs.isEmpty()) Text("None found for this branch.")
+                    val context = LocalContext.current
+                    runs.forEach { run ->
+                        TextButton(onClick = { openUrl(context, run.url) }) {
+                            Text("${run.name}: ${run.status} · ${run.commit} · ${relativeTime(run.createdAt, now)}")
+                        }
+                    }
+                }
+            }
+            item {
                 SectionCard("Recent commits") {
                     if (d.recentCommits.isEmpty()) Text("No commits loaded.")
                     d.recentCommits.forEach {
@@ -139,4 +183,30 @@ fun DashboardScreen(account: @Composable () -> Unit, viewModel: DashboardViewMod
             }
         }
     }
+}
+
+private fun openUrl(context: Context, url: String) {
+    if (!url.startsWith("https://")) return
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (e: ActivityNotFoundException) {
+        // No browser installed.
+    }
+}
+
+@Composable
+private fun WebsiteControl(projectId: String, saved: String, onSave: (String, String) -> Unit) {
+    var url by remember(projectId, saved) { mutableStateOf(saved) }
+    val context = LocalContext.current
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        label = { Text("https:// address") },
+        singleLine = true,
+    )
+    TextButton(onClick = { onSave(projectId, url) }, enabled = url != saved && url.startsWith("https://")) {
+        Text("Save")
+    }
+    TextButton(onClick = { openUrl(context, saved) }, enabled = saved.isNotEmpty()) { Text("Open website") }
+    Text("Shows the deployed site. Unpublished drafts are not included.", style = MaterialTheme.typography.bodySmall)
 }

@@ -59,12 +59,7 @@ fun diffLines(old: String, new: String, context: Int = 3): List<DiffLine> {
 }
 
 /** The id Git gives a file with this content; lets a retry recognise an already published change. */
-fun blobSha(content: String): String {
-    val bytes = content.toByteArray()
-    val digest = MessageDigest.getInstance("SHA-1")
-    digest.update("blob ${bytes.size}\u0000".toByteArray())
-    return digest.digest(bytes).joinToString("") { "%02x".format(it) }
-}
+fun blobSha(content: String): String = blobSha(content.toByteArray())
 
 /** Returns why a repository path can't be used, or null when it is fine. */
 fun pathProblem(path: String): String? {
@@ -82,3 +77,9 @@ fun pathProblem(path: String): String? {
 
 fun defaultCommitMessage(paths: List<String>): String =
     if (paths.size == 1) "Update ${paths[0]}" else "Update ${paths.size} files"
+
+fun blobSha(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-1")
+    digest.update("blob ${bytes.size}\u0000".toByteArray())
+    return digest.digest(bytes).joinToString("") { "%02x".format(it) }
+}

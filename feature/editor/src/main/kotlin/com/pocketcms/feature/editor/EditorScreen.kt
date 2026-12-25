@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pocketcms.core.designsystem.LoadingState
+import com.pocketcms.domain.model.ContentFormat
 import com.pocketcms.domain.model.Project
 
 @Composable
@@ -68,6 +69,13 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
                 onClick = { viewModel.setMode(EditorMode.SOURCE) },
                 label = { Text("Source") },
             )
+            if (document.format == ContentFormat.MARKDOWN || document.format == ContentFormat.MARKDOWN_FRONT_MATTER) {
+                FilterChip(
+                    selected = ui.mode == EditorMode.PREVIEW,
+                    onClick = { viewModel.setMode(EditorMode.PREVIEW) },
+                    label = { Text("Preview") },
+                )
+            }
             TextButton(onClick = { confirmDiscard = true }, enabled = ui.changed) { Text("Discard") }
         }
         val status = buildString {
@@ -88,7 +96,9 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
             )
         }
 
-        if (ui.mode == EditorMode.VISUAL && document.visualBlocked == null) {
+        if (ui.mode == EditorMode.PREVIEW) {
+            PreviewPane(document, ui.website)
+        } else if (ui.mode == EditorMode.VISUAL && document.visualBlocked == null) {
             VisualEditor(ui, viewModel)
         } else {
             SourceEditor(ui, viewModel)

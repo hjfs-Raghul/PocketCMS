@@ -5,8 +5,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
@@ -14,6 +15,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -36,7 +38,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.pocketcms.feature.content.ContentScreen
 import com.pocketcms.feature.content.FilesScreen
+import com.pocketcms.feature.media.MediaScreen
 import com.pocketcms.feature.dashboard.DashboardScreen
 import com.pocketcms.feature.editor.EditorScreen
 import com.pocketcms.feature.onboarding.AccountCard
@@ -44,14 +48,16 @@ import com.pocketcms.feature.projects.ProjectsScreen
 import com.pocketcms.feature.publishing.ChangesScreen
 import com.pocketcms.feature.settings.SettingsScreen
 
-/* The Media tab is added when that screen works (BUILD 6). */
 private enum class Destination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Filled.Home),
-    PROJECTS("projects", "Projects", Icons.AutoMirrored.Filled.List),
+    CONTENT("content", "Content", Icons.Filled.Edit),
     FILES("files", "Files", Icons.Filled.Menu),
+    MEDIA("media", "Media", Icons.Filled.Star),
     CHANGES("changes", "Changes", Icons.Filled.Check),
-    SETTINGS("settings", "Settings", Icons.Filled.Settings),
 }
+
+private const val PROJECTS = "projects"
+private const val SETTINGS = "settings"
 
 private fun NavHostController.switchTo(route: String) = navigate(route) {
     popUpTo(graph.findStartDestination().id) { saveState = true }
@@ -72,7 +78,12 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
             topBar = {
                 TopAppBar(
                     title = { Text("PocketCMS") },
-                    actions = { ProjectSelector(state, onSelectProject) },
+                    actions = {
+                        ProjectSelector(state, onSelectProject) { navController.switchTo(PROJECTS) }
+                        IconButton(onClick = { navController.switchTo(SETTINGS) }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        }
+                    },
                 )
             },
             bottomBar = {
@@ -104,11 +115,15 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                     composable(Destination.FILES.route) {
                         FilesScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
                     }
-                    composable(Destination.PROJECTS.route) {
+                    composable(PROJECTS) {
                         ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
                     }
+                    composable(Destination.CONTENT.route) {
+                        ContentScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
+                    }
+                    composable(Destination.MEDIA.route) { MediaScreen() }
                     composable(Destination.CHANGES.route) { ChangesScreen() }
-                    composable(Destination.SETTINGS.route) { SettingsScreen(account = { AccountCard() }) }
+                    composable(SETTINGS) { SettingsScreen(account = { AccountCard() }) }
                 }
             }
         }
@@ -116,13 +131,18 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
 }
 
 @Composable
-private fun ProjectSelector(state: ShellState, onSelect: (String) -> Unit) {
+private fun ProjectSelector(state: ShellState, onSelect: (String) -> Unit, onManage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val name = state.projectNames.firstOrNull { it.first == state.selectedId }?.second ?: return
-    TextButton(onClick = { open = true }) { Text("$name ▾") }
+    val name = state.projectNames.firstOrNull { it.first == state.selectedId }?.second
+    if (name == null) {
+        TextButton(onClick = onManage) { Text("Projects") }
+        return
+    }
+    TextButton(onClick = { open = true }) { Text("$name ▾", maxLines = 1) }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         state.projectNames.forEach { (id, label) ->
             DropdownMenuItem(text = { Text(label) }, onClick = { onSelect(id); open = false })
         }
+        DropdownMenuItem(text = { Text("Manage projects…") }, onClick = { open = false; onManage() })
     }
 }

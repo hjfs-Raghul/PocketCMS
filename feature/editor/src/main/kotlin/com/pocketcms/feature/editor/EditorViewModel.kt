@@ -2,6 +2,8 @@ package com.pocketcms.feature.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketcms.domain.cms.ConfigError
+import com.pocketcms.domain.cms.publicPath
 import com.pocketcms.domain.content.ContentEngine
 import com.pocketcms.domain.content.ParsedDocument
 import com.pocketcms.domain.content.TextFormat
@@ -11,19 +13,24 @@ import com.pocketcms.domain.model.DraftStatus
 import com.pocketcms.domain.model.Project
 import com.pocketcms.domain.model.RepoError
 import com.pocketcms.domain.repository.ContentRepository
+import com.pocketcms.domain.repository.CmsProvider
 import com.pocketcms.domain.repository.DraftRepository
+import com.pocketcms.domain.repository.FileRepository
+import com.pocketcms.domain.repository.SettingsRepository
+import com.pocketcms.domain.usecase.fileKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class EditorMode { VISUAL, SOURCE }
+enum class EditorMode { VISUAL, SOURCE, PREVIEW }
 
 data class EditorUi(
     val key: String = "",
@@ -40,6 +47,9 @@ data class EditorUi(
     val remoteChanged: Boolean = false,
     val fromCache: Boolean = false,
     val isNew: Boolean = false,
+    val website: String = "",
+    /** Public paths of library images; null until requested. */
+    val media: List<String>? = null,
 ) {
     val changed: Boolean get() = isNew || source != original
 }
@@ -51,6 +61,9 @@ private class SaveOp(val projectId: String, val branch: String, val path: String
 class EditorViewModel @Inject constructor(
     private val content: ContentRepository,
     private val drafts: DraftRepository,
+    private val cms: CmsProvider,
+    private val files: FileRepository,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditorUi())
     val state = _state.asStateFlow()
@@ -117,6 +130,7 @@ class EditorViewModel @Inject constructor(
                     remoteChanged = opened.remoteChanged,
                     fromCache = opened.fromCache,
                     isNew = opened.revision == null,
+                    website = settings.settings.first().projectValues["site|${target.id}"].orEmpty(),
                 )
             } catch (e: RepoError) {
                 _state.update { it.copy(loading = false, error = e.message) }
@@ -178,6 +192,29 @@ class EditorViewModel @Inject constructor(
         if (_state.value.document?.error == null) apply(formatJson(_state.value.source), true)
     }
 
+    /** Images from the configured media folders, or the folder chosen on the Media tab. */
+    fun loadMedia() {
+        val owner = project ?: return
+        viewModelScope.launch {
+            try {
+                val libraries = try {
+                    cms.config(owner)?.media.orEmpty()
+                } catch (e: ConfigError) {
+                    emptyList()
+                }
+                val folders = libraries.map { it.input }.ifEmpty {
+                    listOfNotNull(settings.settings.first().projectValues["media|${owner.id}"])
+                }
+                val paths = folders.flatMap { files.list(owner, it) }
+                    .filter { !it.isDirectory && fileKind(it.name) == "Image" }
+                    .map { publicPath(it.path, libraries) }
+                _state.update { it.copy(media = paths) }
+            } catch (e: RepoError) {
+                _state.update { it.copy(media = emptyList(), notice = e.message) }
+            }
+        }
+    }
+
     fun discard() {
         val owner = project ?: return
         val path = _state.value.path
@@ -186,7 +223,7 @@ class EditorViewModel @Inject constructor(
         createdAt = 0L
         viewModelScope.launch {
             writing.withLock { drafts.discard(owner.id, owner.branch, path) }
-            if (wasNew) _state.update { it.copy(error = "New file discarded. Go back to Files.") }
+            if (wasNew) _state.update { it.copy(error = "New file discarded. Go back.") }
             else load(owner, path)
         }
     }

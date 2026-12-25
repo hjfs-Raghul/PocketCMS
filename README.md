@@ -1,11 +1,11 @@
 # PocketCMS
 
-Native Android CMS for GitHub-hosted websites. **Current state: BUILD 4 (publishing).**
+Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 (CMS content, media, preview).**
 
 ## Verification status
 
 The authoring environment has no Android SDK. Only `domain/` was compiled and tested there. The Android
-modules in BUILD 4 have **not** been compiled or run; the CI workflow is their first real check.
+modules in BUILD 6 have **not** been compiled or run; the CI workflow is their first real check.
 
 ## Setup
 
@@ -15,7 +15,7 @@ modules in BUILD 4 have **not** been compiled or run; the CI workflow is their f
    `POCKETCMS_GITHUB_CLIENT_ID` (the client ID, not a secret) and optionally
    `POCKETCMS_GITHUB_APP_SLUG` (the last part of `github.com/apps/<slug>`).
 3. Run **Actions > Android CI**, download `pocketcms-debug-apk` and install it.
-   The debug key is cached between runs. Uninstall once when if an update refuses to install. GitHub drops caches unused
+   The debug key is cached between runs. Uninstall once if an update refuses to install. GitHub drops caches unused
    for 7 days; after that an update needs another uninstall, which deletes local drafts.
 
 ## In BUILD 2
@@ -48,9 +48,21 @@ No syntax highlighting yet. Markdown preview (CommonMark) and the image picker c
 
 Publishing to `.github/workflows/` is refused by GitHub, because the app has no Workflows permission.
 
+## In BUILD 5 and 6
+
+- Content tab from `.pages.yml`: collections, single files, new-entry forms, add to list files
+- Duplicate any text file as a new one
+- Media tab: image grid, upload (5 MB), replace, delete, copy paths; all pending until published
+- Image picker in the editor, Markdown preview, website link, GitHub Actions run status
+- Folder listings and opened files are cached for offline use
+
 ## Not yet built
 
-- Pages CMS (BUILD 5); media, previews, deployment status (BUILD 6)
+- Pages CMS hosted API (token connection, API media/content calls, configured actions)
+- Schema labels and dropdowns when editing existing entries; new entries do use the schema
+- List-of-object fields in the new-entry form (add them in Source mode)
+- WorkManager background sync; pending uploads are kept locally and sent only when you publish
+- SVG and animated GIF rendering; per-file upload progress
 - UI, Room and API integration tests, UI string resources, release signing (BUILD 7)
 
 Limits: GitHub lists at most 1,000 entries per folder; files over 1 MB are not displayed.

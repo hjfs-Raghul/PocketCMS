@@ -33,7 +33,7 @@ internal class Publisher(private val api: GithubApi, private val auth: String, r
         val conflicts = mutableListOf<Conflict>()
         for (change in changes) {
             val current = lookup(rootTree, change.path)
-            val wanted = change.content?.let(::blobSha)
+            val wanted = change.bytes?.let { blobSha(it) } ?: change.content?.let { blobSha(it) }
             if (current != null && current.type != "blob") {
                 throw RepoError.Failed("${change.path} is a folder or submodule on GitHub.")
             }
@@ -49,6 +49,17 @@ internal class Publisher(private val api: GithubApi, private val auth: String, r
         val paths = changes.map { it.path }
         if (pending.isEmpty()) return PublishOutcome.Published(null, message, paths)
 
+        // Binary files are uploaded as blobs first; an unreferenced blob changes nothing.
+        val blobs = mutableMapOf<String, String>()
+        for ((change, _) in pending) {
+            val bytes = change.bytes ?: continue
+            val body = buildJsonObject {
+                put("content", java.util.Base64.getEncoder().encodeToString(bytes))
+                put("encoding", "base64")
+            }
+            blobs[change.path] = api.createBlob(auth, repo, body).sha
+        }
+
         val tree = api.createTree(
             auth, repo,
             buildJsonObject {
@@ -61,7 +72,12 @@ internal class Publisher(private val api: GithubApi, private val auth: String, r
                             put("type", "blob")
                             val content = change.content
                             // An explicit null sha is how GitHub is told to delete a path.
-                            if (content == null) put("sha", JsonNull) else put("content", content)
+                            val blob = blobs[change.path]
+                            when {
+                                blob != null -> put("sha", blob)
+                                content == null -> put("sha", JsonNull)
+                                else -> put("content", content)
+                            }
                         }
                     }
                 }

@@ -1,7 +1,14 @@
 package com.pocketcms.feature.content
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import com.pocketcms.core.designsystem.ItemCard
+import com.pocketcms.core.designsystem.Tint
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
@@ -15,7 +22,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -325,30 +331,34 @@ fun FilesScreen(
         if ((!searching && ui.loading) || (searching && ui.tree == null && ui.error == null)) {
             LoadingState()
         } else {
-            LazyColumn {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (!searching && ui.path.isEmpty() && ui.drafts.isNotEmpty()) {
                     items(ui.drafts, key = { "draft:" + it.path }) { draft ->
-                        ListItem(
-                            headlineContent = { Text(draft.path) },
-                            supportingContent = { Text("Pending change · not published") },
-                            modifier = Modifier.clickable { viewModel.openFile(draft.path) },
+                        ItemCard(
+                            title = draft.path,
+                            subtitle = "Not published yet",
+                            icon = Icons.Filled.Edit,
+                            tint = Tint.TERTIARY,
+                            onClick = { viewModel.openFile(draft.path) },
                         )
                     }
                     item { HorizontalDivider() }
                 }
                 items(shown, key = { it.path }) { entry ->
-                    ListItem(
-                        headlineContent = { Text(if (searching) entry.path else entry.name) },
-                        supportingContent = {
-                            Text(if (entry.isDirectory) "Folder" else "${fileKind(entry.name)} · ${entry.size} bytes")
+                    ItemCard(
+                        title = if (searching) entry.path else entry.name,
+                        subtitle = if (entry.isDirectory) "Folder" else "${fileKind(entry.name)} · ${entry.size / 1024 + 1} KB",
+                        icon = when {
+                            entry.isDirectory -> Icons.Filled.Folder
+                            fileKind(entry.name) == "Image" -> Icons.Filled.Image
+                            else -> Icons.Filled.Description
                         },
-                        trailingContent = {
-                            if (entry.isDirectory) Text("›")
-                            else FileMenu({ copying = entry }, { moving = entry }, { deleting = entry })
-                        },
-                        modifier = Modifier.clickable {
-                            if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.openFile(entry.path)
-                        },
+                        tint = if (entry.isDirectory) Tint.SECONDARY else Tint.PRIMARY,
+                        trailing = { if (!entry.isDirectory) FileMenu({ copying = entry }, { moving = entry }, { deleting = entry }) },
+                        onClick = { if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.openFile(entry.path) },
                     )
                 }
             }

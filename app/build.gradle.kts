@@ -12,14 +12,24 @@ fun publicId(name: String): String =
         .filter { it.isLetterOrDigit() || it in "._-" }
 
 android {
+    // Release signing comes from the environment, so no key or password is stored in the repository.
+    val keystore = System.getenv("POCKETCMS_KEYSTORE_FILE")
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("POCKETCMS_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("POCKETCMS_KEY_ALIAS")
+            keyPassword = System.getenv("POCKETCMS_KEY_PASSWORD")
+        }
+    }
     namespace = "com.pocketcms"
     compileSdk = 36
     defaultConfig {
         applicationId = "com.pocketcms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "1.0.0"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${publicId("POCKETCMS_GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${publicId("POCKETCMS_GITHUB_APP_SLUG")}\"")
     }

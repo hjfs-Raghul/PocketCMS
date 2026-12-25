@@ -2,6 +2,13 @@
 
 Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 plus generic .pages.yml support (0.7.0).**
 
+## 1.0.0 (BUILD 7)
+
+- Redesigned screens: brand colours, cards, Home shortcuts, readable titles, sticky editor bar
+- Signed release APK in CI when the secrets `POCKETCMS_KEYSTORE_BASE64`, `POCKETCMS_KEYSTORE_PASSWORD`,
+  `POCKETCMS_KEY_ALIAS` and `POCKETCMS_KEY_PASSWORD` are set
+- Not done: UI, Room and API integration tests; on-screen text is not yet in string resources
+
 ## Verification status
 
 The authoring environment has no Android SDK. Only `domain/` was compiled and tested there. The Android

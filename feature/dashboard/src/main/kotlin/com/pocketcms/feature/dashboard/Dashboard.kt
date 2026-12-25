@@ -1,5 +1,22 @@
 package com.pocketcms.feature.dashboard
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import com.pocketcms.core.designsystem.ActionTile
+import com.pocketcms.core.designsystem.HintCard
+import com.pocketcms.core.designsystem.ItemCard
+import com.pocketcms.core.designsystem.Tint
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -124,61 +141,101 @@ class DashboardViewModel @Inject constructor(
 }
 
 @Composable
-fun DashboardScreen(account: @Composable () -> Unit, viewModel: DashboardViewModel = hiltViewModel()) {
+fun DashboardScreen(
+    account: @Composable () -> Unit,
+    onContent: () -> Unit,
+    onMedia: () -> Unit,
+    onPublish: () -> Unit,
+    onProjects: () -> Unit,
+    viewModel: DashboardViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sync by viewModel.sync.collectAsStateWithLifecycle()
     val runs by viewModel.runs.collectAsStateWithLifecycle()
     val values by viewModel.websites.collectAsStateWithLifecycle()
+    var editingSite by remember { mutableStateOf(false) }
     val s = state
     if (s is DashboardState.Loading) return LoadingState()
     val ready = s as? DashboardState.Ready
+    val context = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (ready == null || !ready.signedIn) item { account() }
         if (ready == null) {
-            item { Text("No project selected. Sign in, then add a repository in Projects.") }
+            item {
+                HintCard(Icons.Filled.Public, "Your website, in your pocket", "Sign in, then pick the repository behind your site.") {
+                    Button(onClick = onProjects) { Text("Choose a website") }
+                }
+            }
+            item { account() }
         } else {
             val d = ready.dashboard
             val now = System.currentTimeMillis()
+            val site = values["site|${d.project.id}"].orEmpty()
+            if (!ready.signedIn) item { account() }
             item {
-                SectionCard(d.project.name) {
-                    Text("Repository: ${d.project.repository}")
-                    Text("Branch: ${d.project.branch}")
-                    Text("Last sync: ${relativeTime(d.project.lastSyncAt, now)}")
-                    Text("Connection: ${if (ready.signedIn) "Signed in to GitHub" else "Not connected"}")
-                    sync.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    TextButton(
-                        onClick = { viewModel.refresh(d.project.id) },
-                        enabled = ready.signedIn && !sync.running,
-                    ) { Text(if (sync.running) "Refreshing…" else "Refresh") }
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(d.project.name, style = MaterialTheme.typography.headlineSmall)
+                        Text(if (sync.running) "Updating…" else "Updated ${relativeTime(d.project.lastSyncAt, now)}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { if (site.isEmpty()) editingSite = true else openUrl(context, site) }) {
+                                Text(if (site.isEmpty()) "Add site address" else "View site")
+                            }
+                            FilledTonalButton(
+                                onClick = { viewModel.refresh(d.project.id) },
+                                enabled = ready.signedIn && !sync.running,
+                            ) { Text("Refresh") }
+                        }
+                    }
                 }
             }
-            item { SectionCard("Pending drafts") { Text("${d.pendingDrafts}") } }
+            sync.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
             item {
-                SectionCard("Website") {
-                    WebsiteControl(d.project.id, values["site|${d.project.id}"].orEmpty(), viewModel::setWebsite)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ActionTile("Write", "Posts and pages", Icons.Filled.Edit, Tint.PRIMARY, onContent, Modifier.weight(1f))
+                    ActionTile("Images", "Upload and manage", Icons.Filled.PhotoLibrary, Tint.SECONDARY, onMedia, Modifier.weight(1f))
                 }
             }
             item {
-                SectionCard("Deployments and workflow runs") {
-                    if (runs.isEmpty()) Text("None found for this branch.")
-                    val context = LocalContext.current
-                    runs.forEach { run ->
+                ItemCard(
+                    title = if (d.pendingDrafts == 0) "Everything is published" else "${d.pendingDrafts} waiting to publish",
+                    subtitle = if (d.pendingDrafts == 0) "Your edits will show up here" else "Tap to review and publish",
+                    icon = if (d.pendingDrafts == 0) Icons.Filled.CheckCircle else Icons.Filled.CloudUpload,
+                    tint = if (d.pendingDrafts == 0) Tint.SECONDARY else Tint.TERTIARY,
+                    onClick = onPublish,
+                )
+            }
+            if (runs.isNotEmpty()) item {
+                SectionCard("Site builds") {
+                    runs.take(3).forEach { run ->
                         TextButton(onClick = { openUrl(context, run.url) }) {
-                            Text("${run.name}: ${run.status} · ${run.commit} · ${relativeTime(run.createdAt, now)}")
+                            Text("${run.name}: ${run.status.replace('_', ' ')} · ${relativeTime(run.createdAt, now)}")
                         }
                     }
                 }
             }
             item {
-                SectionCard("Recent commits") {
-                    if (d.recentCommits.isEmpty()) Text("No commits loaded.")
-                    d.recentCommits.forEach {
-                        Text(it.message)
-                        Text("${it.hash} · ${relativeTime(it.committedAt, now)}", style = MaterialTheme.typography.bodySmall)
+                SectionCard("Recent activity") {
+                    if (d.recentCommits.isEmpty()) Text("Nothing loaded yet.")
+                    d.recentCommits.take(5).forEach {
+                        Text(it.message, maxLines = 2)
+                        Text(relativeTime(it.committedAt, now), style = MaterialTheme.typography.bodySmall)
                     }
+                }
+            }
+            if (site.isNotEmpty()) item { TextButton(onClick = { editingSite = true }) { Text("Change site address") } }
+            if (editingSite) item {
+                SectionCard("Site address") {
+                    WebsiteControl(d.project.id, site) { id, url -> viewModel.setWebsite(id, url); editingSite = false }
                 }
             }
         }
@@ -197,7 +254,6 @@ private fun openUrl(context: Context, url: String) {
 @Composable
 private fun WebsiteControl(projectId: String, saved: String, onSave: (String, String) -> Unit) {
     var url by remember(projectId, saved) { mutableStateOf(saved) }
-    val context = LocalContext.current
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
@@ -207,6 +263,5 @@ private fun WebsiteControl(projectId: String, saved: String, onSave: (String, St
     TextButton(onClick = { onSave(projectId, url) }, enabled = url != saved && url.startsWith("https://")) {
         Text("Save")
     }
-    TextButton(onClick = { openUrl(context, saved) }, enabled = saved.isNotEmpty()) { Text("Open website") }
-    Text("Shows the deployed site. Unpublished drafts are not included.", style = MaterialTheme.typography.bodySmall)
+    Text("The public address of your site.", style = MaterialTheme.typography.bodySmall)
 }

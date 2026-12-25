@@ -1,5 +1,12 @@
 package com.pocketcms.feature.media
 
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import com.pocketcms.core.designsystem.HintCard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -253,9 +260,13 @@ class MediaViewModel @Inject constructor(
 private fun Thumbnail(entry: RepoEntry, viewModel: MediaViewModel, modifier: Modifier = Modifier) {
     var image by remember(entry.sha) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(entry.sha) { image = viewModel.thumbnail(entry) }
-    Box(modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
         val shown = image
-        if (shown != null) Image(shown, contentDescription = entry.name, modifier = Modifier.fillMaxSize())
+        if (shown != null) Image(shown, entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(entry.name.substringAfterLast('.').uppercase())
     }
 }
@@ -291,11 +302,14 @@ fun MediaScreen(viewModel: MediaViewModel = hiltViewModel()) {
                 FilterChip(selected = ui.folder == it.input, onClick = { viewModel.open(it.input) }, label = { Text(it.name) })
             }
         }
-        Button(onClick = { replacing = null; picker.launch("image/*") }) { Text("Upload image") }
+        Button(onClick = { replacing = null; picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+            Text("+ Upload image")
+        }
         ui.notice?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
         val pending = ui.drafts.filter { it.status == DraftStatus.UPLOAD }
         if (pending.isNotEmpty()) Text("${pending.size} upload(s) waiting in Changes.")
-        if (ui.loading) Text("Loading…") else if (ui.entries.isEmpty()) Text("No images in this folder.")
+        if (ui.loading) CircularProgressIndicator()
+        else if (ui.entries.isEmpty()) HintCard(Icons.Filled.PhotoLibrary, "No images here", "Upload one to use it in your posts.")
         LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,10 +50,10 @@ import com.pocketcms.feature.settings.SettingsScreen
 
 private enum class Destination(val route: String, val label: String, val icon: ImageVector) {
     HOME("home", "Home", Icons.Filled.Home),
-    CONTENT("content", "Content", Icons.Filled.Edit),
-    FILES("files", "Files", Icons.Filled.Menu),
-    MEDIA("media", "Media", Icons.Filled.Star),
-    CHANGES("changes", "Changes", Icons.Filled.Check),
+    CONTENT("content", "Content", Icons.AutoMirrored.Filled.Article),
+    FILES("files", "Files", Icons.Filled.Folder),
+    MEDIA("media", "Media", Icons.Filled.PhotoLibrary),
+    CHANGES("changes", "Publish", Icons.Filled.CloudUpload),
 }
 
 private const val PROJECTS = "projects"
@@ -111,7 +111,15 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                     }
                 }
                 NavHost(navController, startDestination = Destination.HOME.route, Modifier.weight(1f)) {
-                    composable(Destination.HOME.route) { DashboardScreen(account = { AccountCard() }) }
+                    composable(Destination.HOME.route) {
+                        DashboardScreen(
+                            account = { AccountCard() },
+                            onContent = { navController.switchTo(Destination.CONTENT.route) },
+                            onMedia = { navController.switchTo(Destination.MEDIA.route) },
+                            onPublish = { navController.switchTo(Destination.CHANGES.route) },
+                            onProjects = { navController.switchTo(PROJECTS) },
+                        )
+                    }
                     composable(Destination.FILES.route) {
                         FilesScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
                     }

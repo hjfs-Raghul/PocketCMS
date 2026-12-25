@@ -1,5 +1,7 @@
 package com.pocketcms.feature.editor
 
+import androidx.compose.material3.HorizontalDivider
+import com.pocketcms.domain.usecase.prettyName
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,7 +68,10 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
                     val indent = (12 * (field.path.size - 1).coerceAtLeast(0)).dp
                     val config = ui.schema?.let { fieldFor(it, field.path) }
                     val shown = field.copy(
-                        label = if (config != null && field.path.last() is String) config.label else field.label,
+                        label = if (config != null && field.path.last() is String) {
+                            // An unlabelled field falls back to its key; make that readable.
+                            if (config.label == config.name) prettyName(config.name + ".x").first else config.label
+                        } else field.label,
                         type = if (config?.type == "image" && field.type in listOf(FieldType.TEXT, FieldType.LONG_TEXT)) {
                             FieldType.IMAGE
                         } else field.type,
@@ -95,7 +100,15 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
 @Composable
 private fun FieldControl(field: Field, media: List<String>?, viewModel: EditorViewModel) {
     when (field.type) {
-        FieldType.GROUP -> Text(field.label, style = MaterialTheme.typography.titleMedium)
+        FieldType.GROUP -> Column(Modifier.padding(top = 8.dp)) {
+            HorizontalDivider()
+            Text(
+                field.label,
+                Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         FieldType.LOCKED -> Text("${field.label}: edit in Source mode", style = MaterialTheme.typography.bodySmall)
         FieldType.BOOLEAN -> Row(
             Modifier.fillMaxWidth(),

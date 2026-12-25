@@ -1,5 +1,9 @@
 package com.pocketcms.feature.publishing
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import com.pocketcms.core.designsystem.HintCard
+import com.pocketcms.domain.usecase.prettyName
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,14 +60,13 @@ fun ChangesScreen(viewModel: ChangesViewModel = hiltViewModel()) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !history, onClick = { history = false }, label = { Text("Pending") })
+            FilterChip(selected = !history, onClick = { history = false }, label = { Text("Ready to publish") })
             FilterChip(
                 selected = history,
                 onClick = { history = true; if (ui.historyPage == 0) viewModel.loadHistory() },
                 label = { Text("History") },
             )
         }
-        Text("${project.repository} · ${project.branch}", style = MaterialTheme.typography.bodySmall)
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (history) History(ui, viewModel) else Pending(ui, viewModel)
     }
@@ -92,12 +95,16 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
         }
     }
     if (ui.drafts.isEmpty()) {
-        Text("No pending changes. Edits you make in Files appear here.")
+        HintCard(Icons.Filled.CheckCircle, "All caught up", "Edits you save appear here, ready to publish.")
         return
     }
 
+    Text(
+        if (ui.drafts.size == 1) "1 change ready to publish" else "${ui.drafts.size} changes ready to publish",
+        style = MaterialTheme.typography.headlineSmall,
+    )
     ui.drafts.forEach { draft ->
-        Column {
+        SectionCard(prettyName(draft.path).first) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = draft.path !in ui.excluded,
@@ -105,8 +112,8 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
                     enabled = !ui.busy,
                 )
                 Column(Modifier.weight(1f).clickable { open = if (open == draft.path) null else draft.path }) {
-                    Text(draft.path)
-                    Text("${kindOf(draft)} · tap to view changes", style = MaterialTheme.typography.bodySmall)
+                    Text("${kindOf(draft)} · tap to see what changed")
+                    Text(draft.path, style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (open == draft.path) {
@@ -126,7 +133,7 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
     OutlinedTextField(
         value = ui.message,
         onValueChange = viewModel::setMessage,
-        label = { Text("Commit message") },
+        label = { Text("Describe your change (optional)") },
         placeholder = { Text(suggestion) },
         modifier = Modifier.fillMaxWidth(),
     )
@@ -134,13 +141,13 @@ private fun Pending(ui: ChangesUi, viewModel: ChangesViewModel) {
         onClick = { confirming = true },
         enabled = !ui.busy && selected.isNotEmpty(),
         modifier = Modifier.fillMaxWidth(),
-    ) { Text(if (ui.busy) "Publishing…" else "Publish ${selected.size} file(s)") }
+    ) { Text(if (ui.busy) "Publishing…" else "Publish to website") }
 
     val message = ui.message.ifBlank { suggestion }
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
-        title = { Text("Publish to ${project.branch}?") },
-        text = { Text("${selected.size} file(s) will be committed to ${project.repository} as:\n\n$message") },
+        title = { Text("Publish now?") },
+        text = { Text("${selected.size} item(s) go to ${project.repository} (${project.branch}).\n\n$message") },
         confirmButton = { TextButton(onClick = { confirming = false; viewModel.publish(message) }) { Text("Publish") } },
         dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
     )
@@ -159,7 +166,7 @@ private fun kindOf(draft: Draft) = when {
     draft.status == DraftStatus.DELETED -> "Delete"
     draft.status == DraftStatus.UPLOAD -> "Upload"
     draft.originalRevision == null -> "New file"
-    else -> "Modified"
+    else -> "Edited"
 }
 
 private fun clean(source: String) = source.removePrefix("\uFEFF").replace("\r\n", "\n")

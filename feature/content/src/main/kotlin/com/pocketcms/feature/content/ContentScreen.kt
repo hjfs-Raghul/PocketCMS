@@ -1,7 +1,18 @@
 package com.pocketcms.feature.content
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import com.pocketcms.core.designsystem.HintCard
+import com.pocketcms.core.designsystem.ItemCard
+import com.pocketcms.core.designsystem.Tint
+import com.pocketcms.domain.usecase.prettyName
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,66 +60,95 @@ fun ContentScreen(
     }
     val item = ui.selected
 
+    var query by remember(item, ui.folder) { mutableStateOf("") }
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (item != null) TextButton(onClick = viewModel::back) { Text("‹ Back") }
         ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         val config = ui.config
         when {
             item == null -> {
-                TextButton(onClick = { viewModel.reload() }) { Text("Reload") }
-                if (ui.loading) Text("Loading…")
+                Text("What would you like to edit?", style = MaterialTheme.typography.headlineSmall)
+                if (ui.loading) CircularProgressIndicator()
                 else if (config == null && ui.error == null) {
-                    Text("This repository has no .pages.yml, so there are no content types yet.")
-                    Text("Edit files in the Files tab, or start a configuration and adjust its folders.")
-                    Button(onClick = { viewModel.createStarterConfig() }) { Text("Create starter .pages.yml") }
+                    HintCard(
+                        Icons.AutoMirrored.Filled.Article,
+                        "No content types yet",
+                        "Add a .pages.yml file to describe your posts and pages. You can still edit files in the Files tab.",
+                    ) {
+                        Button(onClick = { viewModel.createStarterConfig() }) { Text("Set up content types") }
+                    }
                 }
                 config?.content?.forEach { content ->
-                    ListItem(
-                        headlineContent = { Text(content.label) },
-                        supportingContent = { Text("${if (content.isCollection) "Collection" else "File"} · ${content.path}") },
-                        modifier = Modifier.clickable { viewModel.select(content) },
+                    ItemCard(
+                        title = content.label,
+                        subtitle = if (content.isCollection) "Add and edit entries" else "Edit this page",
+                        icon = if (content.isCollection) Icons.AutoMirrored.Filled.Article else Icons.Filled.Description,
+                        tint = if (content.isCollection) Tint.PRIMARY else Tint.SECONDARY,
+                        onClick = { viewModel.select(content) },
                     )
                 }
-                if (config != null) TextButton(onClick = { viewModel.open(".pages.yml") }) { Text("Edit .pages.yml") }
+                Row {
+                    TextButton(onClick = { viewModel.reload() }) { Text("Reload") }
+                    if (config != null) TextButton(onClick = { viewModel.open(".pages.yml") }) { Text("Content settings") }
+                }
             }
-            ui.creating -> EntryForm(
-                ui.listField?.let { itemFields(it) } ?: item.fields,
-                ui.references,
-                ui.loading,
-            ) { viewModel.submit(it) }
+            ui.creating -> {
+                Text("New ${item.label}", style = MaterialTheme.typography.headlineSmall)
+                EntryForm(
+                    ui.listField?.let { itemFields(it) } ?: item.fields,
+                    ui.references,
+                    ui.loading,
+                ) { viewModel.submit(it) }
+            }
             else -> {
-                Text(item.label, style = MaterialTheme.typography.titleLarge)
+                Text(item.label, style = MaterialTheme.typography.headlineSmall)
                 if (item.isCollection) {
-                    Text(ui.folder, style = MaterialTheme.typography.bodySmall)
-                    if (item.canCreate) {
-                        Button(onClick = { viewModel.startCreating() }, enabled = !ui.loading && item.fields.isNotEmpty()) {
-                            Text("New entry")
-                        }
+                    if (item.canCreate && item.fields.isNotEmpty()) {
+                        Button(
+                            onClick = { viewModel.startCreating() },
+                            enabled = !ui.loading,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("+ New entry") }
                     }
-                    if (item.fields.isEmpty()) Text("No fields are defined, so use Files to add entries.")
-                    if (ui.loading) Text("Loading…") else if (ui.entries.isEmpty()) Text("No published entries yet.")
-                    ui.entries.forEach { entry ->
-                        ListItem(
-                            headlineContent = { Text(entry.name) },
-                            supportingContent = { if (entry.isDirectory) Text("Folder") },
-                            modifier = Modifier.clickable {
-                                if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.open(entry.path)
-                            },
+                    if (ui.entries.size > 5) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            label = { Text("Search") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Text("New entries appear here after publishing. Find drafts in Changes.")
+                    if (ui.loading) CircularProgressIndicator()
+                    else if (ui.entries.isEmpty()) {
+                        HintCard(Icons.AutoMirrored.Filled.Article, "Nothing published yet", "New entries appear here once you publish them.")
+                    }
+                    ui.entries.filter { it.name.replace('-', ' ').contains(query.trim().replace('-', ' '), true) }.forEach { entry ->
+                        val (title, date) = prettyName(entry.name)
+                        ItemCard(
+                            title = title,
+                            subtitle = if (entry.isDirectory) "Folder" else date,
+                            icon = if (entry.isDirectory) Icons.Filled.Folder else Icons.Filled.Description,
+                            onClick = { if (entry.isDirectory) viewModel.openFolder(entry.path) else viewModel.open(entry.path) },
+                        )
+                    }
                 } else {
-                    Button(onClick = { viewModel.open(item.path) }) { Text("Edit") }
+                    Button(onClick = { viewModel.open(item.path) }, modifier = Modifier.fillMaxWidth()) { Text("Edit") }
                     if (!item.list && !item.path.endsWith(".toml")) {
                         item.fields.filter { it.isRecord && it.list }.forEach { field ->
-                            TextButton(onClick = { viewModel.startCreating(field) }) { Text("Add to ${field.label}") }
+                            OutlinedButton(
+                                onClick = { viewModel.startCreating(field) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { Text("+ Add to ${field.label}") }
                         }
                     }
                     if (item.list && item.fields.isNotEmpty()) {
-                        TextButton(onClick = { viewModel.startCreating() }) { Text("Add entry") }
+                        OutlinedButton(onClick = { viewModel.startCreating() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("+ Add entry")
+                        }
                     }
                 }
             }
@@ -127,6 +166,6 @@ private fun EntryForm(
     var values by remember(fields) { mutableStateOf(initialValues(fields)) }
     RecordForm(fields, values, references) { values = it }
     Button(onClick = { onSubmit(values) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-        Text("Create draft")
+        Text("Save draft")
     }
 }

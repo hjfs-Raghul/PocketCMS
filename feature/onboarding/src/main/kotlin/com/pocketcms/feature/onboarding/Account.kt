@@ -116,7 +116,7 @@ fun AccountCard(viewModel: AccountViewModel = hiltViewModel()) {
                 TextButton(onClick = viewModel::cancel) { Text("Cancel") }
             }
             else -> {
-                Text("Sign in to choose repositories.")
+                Text("Connect GitHub to edit and publish your website.")
                 ui.progress.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Button(onClick = viewModel::signIn, enabled = !ui.progress.busy) { Text("Sign in with GitHub") }
             }

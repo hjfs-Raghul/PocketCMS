@@ -11,6 +11,7 @@ permissions:
 env:
   POCKETCMS_GITHUB_CLIENT_ID: ${{ vars.POCKETCMS_GITHUB_CLIENT_ID }}
   POCKETCMS_GITHUB_APP_SLUG: ${{ vars.POCKETCMS_GITHUB_APP_SLUG }}
+  HAS_KEYSTORE: ${{ secrets.POCKETCMS_KEYSTORE_BASE64 != '' }}
 
 jobs:
   build:
@@ -38,4 +39,21 @@ jobs:
         with:
           name: pocketcms-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      # Runs only once the four signing secrets exist. Pull requests from forks never receive them.
+      - name: Build signed release APK
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.POCKETCMS_KEYSTORE_BASE64 }}
+          POCKETCMS_KEYSTORE_PASSWORD: ${{ secrets.POCKETCMS_KEYSTORE_PASSWORD }}
+          POCKETCMS_KEY_ALIAS: ${{ secrets.POCKETCMS_KEY_ALIAS }}
+          POCKETCMS_KEY_PASSWORD: ${{ secrets.POCKETCMS_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          POCKETCMS_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore" sh ./gradlew :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request'
+        with:
+          name: pocketcms-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

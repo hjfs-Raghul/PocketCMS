@@ -1,5 +1,9 @@
 package com.pocketcms.feature.projects
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Public
+import com.pocketcms.core.designsystem.ItemCard
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -115,15 +119,16 @@ fun ProjectsScreen(onOpen: () -> Unit, viewModel: ProjectsViewModel = hiltViewMo
             onClick = { adding = true },
             enabled = account != null,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-        ) { Text("Add repository") }
+        ) { Text("+ Add a website") }
         if (account == null) Text("Sign in on Home to add repositories.", Modifier.padding(horizontal = 16.dp))
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, key = { it.id }) { project ->
-                ListItem(
-                    headlineContent = { Text(project.name) },
-                    supportingContent = { Text("${project.repository} · ${project.branch}") },
-                    trailingContent = { TextButton(onClick = { removing = project }) { Text("Remove") } },
-                    modifier = Modifier.clickable { viewModel.select(project.id); onOpen() },
+                ItemCard(
+                    title = project.name,
+                    subtitle = project.repository,
+                    icon = Icons.Filled.Public,
+                    trailing = { TextButton(onClick = { removing = project }) { Text("Remove") } },
+                    onClick = { viewModel.select(project.id); onOpen() },
                 )
             }
         }

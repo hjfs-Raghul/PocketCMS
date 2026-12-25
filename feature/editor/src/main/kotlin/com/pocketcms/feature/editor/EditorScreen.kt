@@ -1,5 +1,14 @@
 package com.pocketcms.feature.editor
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import com.pocketcms.domain.usecase.prettyName
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,14 +43,14 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
     var confirmDiscard by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        Row { TextButton(onClick = onClose) { Text("‹ Back") } }
-        Text(
-            path,
-            Modifier.padding(horizontal = 16.dp),
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val (title, date) = prettyName(path)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            Column {
+                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(date ?: path, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         // The view model may still hold the previously opened file for one frame.
         if (ui.path != path || ui.loading) {
             LoadingState()
@@ -62,12 +71,12 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
                 selected = ui.mode == EditorMode.VISUAL,
                 enabled = document.visualBlocked == null,
                 onClick = { viewModel.setMode(EditorMode.VISUAL) },
-                label = { Text("Visual") },
+                label = { Text("Edit") },
             )
             FilterChip(
                 selected = ui.mode == EditorMode.SOURCE,
                 onClick = { viewModel.setMode(EditorMode.SOURCE) },
-                label = { Text("Source") },
+                label = { Text("Code") },
             )
             if (document.format == ContentFormat.MARKDOWN || document.format == ContentFormat.MARKDOWN_FRONT_MATTER) {
                 FilterChip(
@@ -76,13 +85,7 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
                     label = { Text("Preview") },
                 )
             }
-            TextButton(onClick = { confirmDiscard = true }, enabled = ui.changed) { Text("Discard") }
         }
-        val status = buildString {
-            append(if (ui.changed) "Draft saved on this device · not published" else "No changes")
-            if (ui.fromCache) append(" · offline copy")
-        }
-        Text(status, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         listOfNotNull(
             "The file changed on GitHub after this draft was started.".takeIf { ui.remoteChanged },
             document.visualBlocked,
@@ -96,12 +99,30 @@ fun EditorScreen(project: Project, path: String, onClose: () -> Unit, viewModel:
             )
         }
 
-        if (ui.mode == EditorMode.PREVIEW) {
-            PreviewPane(document, ui.website)
-        } else if (ui.mode == EditorMode.VISUAL && document.visualBlocked == null) {
-            VisualEditor(ui, viewModel)
-        } else {
-            SourceEditor(ui, viewModel)
+        Box(Modifier.weight(1f)) {
+            if (ui.mode == EditorMode.PREVIEW) {
+                PreviewPane(document, ui.website)
+            } else if (ui.mode == EditorMode.VISUAL && document.visualBlocked == null) {
+                VisualEditor(ui, viewModel)
+            } else {
+                SourceEditor(ui, viewModel)
+            }
+        }
+        Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val status = if (ui.changed) "Draft saved" else "No changes"
+                Text(
+                    if (ui.fromCache) "$status · offline copy" else status,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = { confirmDiscard = true }, enabled = ui.changed) { Text("Discard") }
+                Button(onClick = onClose) { Text("Done") }
+            }
         }
     }
 

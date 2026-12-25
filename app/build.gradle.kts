@@ -28,8 +28,8 @@ android {
         applicationId = "com.pocketcms"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.0.0"
+        versionCode = 10
+        versionName = "1.0.1"
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${publicId("POCKETCMS_GITHUB_CLIENT_ID")}\"")
         buildConfigField("String", "GITHUB_APP_SLUG", "\"${publicId("POCKETCMS_GITHUB_APP_SLUG")}\"")
     }

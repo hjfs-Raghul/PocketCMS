@@ -31,6 +31,7 @@ import com.pocketcms.domain.model.WorkflowRun
 import com.pocketcms.domain.repository.RepositoryProvider
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme

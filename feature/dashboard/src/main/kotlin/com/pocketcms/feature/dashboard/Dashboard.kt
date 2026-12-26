@@ -9,6 +9,12 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,7 +30,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.pocketcms.domain.model.WorkflowRun
@@ -141,6 +146,7 @@ class DashboardViewModel @Inject constructor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     account: @Composable () -> Unit,
@@ -154,7 +160,7 @@ fun DashboardScreen(
     val sync by viewModel.sync.collectAsStateWithLifecycle()
     val runs by viewModel.runs.collectAsStateWithLifecycle()
     val values by viewModel.websites.collectAsStateWithLifecycle()
-    var editingSite by remember { mutableStateOf(false) }
+    var editingProject by rememberSaveable { mutableStateOf<String?>(null) }
     val s = state
     if (s is DashboardState.Loading) return LoadingState()
     val ready = s as? DashboardState.Ready
@@ -187,9 +193,21 @@ fun DashboardScreen(
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(d.project.name, style = MaterialTheme.typography.headlineSmall)
                         Text(if (sync.running) "Updating…" else "Updated ${relativeTime(d.project.lastSyncAt, now)}")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(onClick = { if (site.isEmpty()) editingSite = true else openUrl(context, site) }) {
+                        if (editingProject == d.project.id) {
+                            WebsiteControl(
+                                d.project.id,
+                                site,
+                                onCancel = { editingProject = null },
+                            ) { id, url ->
+                                viewModel.setWebsite(id, url)
+                                editingProject = null
+                            }
+                        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { if (site.isEmpty()) editingProject = d.project.id else openUrl(context, site) }) {
                                 Text(if (site.isEmpty()) "Add site address" else "View site")
+                            }
+                            if (site.isNotEmpty()) {
+                                FilledTonalButton(onClick = { editingProject = d.project.id }) { Text("Edit Site URL") }
                             }
                             FilledTonalButton(
                                 onClick = { viewModel.refresh(d.project.id) },
@@ -233,12 +251,6 @@ fun DashboardScreen(
                     }
                 }
             }
-            if (site.isNotEmpty()) item { TextButton(onClick = { editingSite = true }) { Text("Change site address") } }
-            if (editingSite) item {
-                SectionCard("Site address") {
-                    WebsiteControl(d.project.id, site) { id, url -> viewModel.setWebsite(id, url); editingSite = false }
-                }
-            }
         }
     }
 }
@@ -253,16 +265,25 @@ private fun openUrl(context: Context, url: String) {
 }
 
 @Composable
-private fun WebsiteControl(projectId: String, saved: String, onSave: (String, String) -> Unit) {
-    var url by remember(projectId, saved) { mutableStateOf(saved) }
-    OutlinedTextField(
-        value = url,
-        onValueChange = { url = it },
-        label = { Text("https:// address") },
-        singleLine = true,
-    )
-    TextButton(onClick = { onSave(projectId, url) }, enabled = url != saved && url.startsWith("https://")) {
-        Text("Save")
+private fun WebsiteControl(projectId: String, saved: String, onCancel: () -> Unit, onSave: (String, String) -> Unit) {
+    var url by rememberSaveable(projectId, saved) { mutableStateOf(saved) }
+    // A surface keeps the field readable on the coloured card.
+    Surface(shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(12.dp)) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it.trim() },
+                label = { Text("https:// address") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onSave(projectId, url) }, enabled = url != saved && url.startsWith("https://")) {
+                    Text("Save")
+                }
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
     }
-    Text("The public address of your site.", style = MaterialTheme.typography.bodySmall)
 }

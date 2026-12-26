@@ -2,6 +2,11 @@
 
 Native Android CMS for GitHub-hosted websites. **Current state: BUILD 6 plus generic .pages.yml support (0.7.0).**
 
+## 1.1.2
+
+- Home: the site address is edited inside the header card, with Save and Cancel. Buttons read "Add site address" or "View site", "Edit Site URL" (only once saved) and "Refresh".
+- Not yet compiled or tried on a device.
+
 ## 1.1.1
 
 - The image selector now also appears on the new entry and "Add item" forms; one shared selector replaces the editor-only one.

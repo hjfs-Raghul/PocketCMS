@@ -279,8 +279,12 @@ object ContentEngine {
             Change(scalar.start, scalar.end, token, expected)
         }
 
-    fun addItem(path: String, source: String, field: List<Any>, value: String): String? =
-        editList(path, source, field) { items, make -> items + make(value) }
+    fun addItem(path: String, source: String, field: List<Any>, value: String): String? {
+        val node = tree(path, source)?.let { find(it, field) }
+        // An empty value such as '' is turned into a list.
+        return if (node is Node.Scalar) appendRecord(path, source, field, value)
+        else editList(path, source, field) { items, make -> items + make(value) }
+    }
 
     fun removeItem(path: String, source: String, field: List<Any>, index: Int): String? =
         editList(path, source, field) { items, _ -> items.filterIndexed { i, _ -> i != index } }

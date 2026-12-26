@@ -24,4 +24,18 @@ class ImageListTest {
     @Test fun addsToEmptyList() = check("---\ntitle: A\nscreenshots: []\n---\nBody\n", 2)
 
     @Test fun addsToBlockList() = check("---\nscreenshots:\n  - /x.png\ntitle: A\n---\n", 3)
+
+    @Test fun turnsEmptyValueIntoList() {
+        for (empty in listOf("''", "\"\"", "")) {
+            val source = "---\nscreenshots: $empty\ntech:\n  - Kotlin\n---\nBody\n"
+            val one = ContentEngine.addItem("a.md", source, listOf("screenshots"), "/a.png")!!
+            val two = ContentEngine.addItem("a.md", one, listOf("screenshots"), "/b.png")!!
+            val fields = ContentEngine.parse("a.md", two).fields
+            assertEquals(listOf("/a.png", "/b.png"), fields.first { it.path == listOf<Any>("screenshots") }.items)
+            assertEquals(listOf("Kotlin"), fields.first { it.path == listOf<Any>("tech") }.items)
+        }
+    }
+
+    @Test fun refusesToReplaceText() =
+        org.junit.Assert.assertNull(ContentEngine.addItem("a.md", "---\nt: hello\n---\n", listOf("t"), "x"))
 }

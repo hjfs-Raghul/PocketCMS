@@ -1,5 +1,9 @@
 package com.pocketcms
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.pocketcms.core.designsystem.ImageSelector
+import com.pocketcms.core.designsystem.LocalImageSelector
+import com.pocketcms.feature.media.ImageSelectButton
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -65,6 +69,10 @@ private fun NavHostController.switchTo(route: String) = navigate(route) {
     restoreState = true
 }
 
+private val imageSelector: ImageSelector = { label, multiple, onPicked ->
+    ImageSelectButton(label, multiple, onPicked)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
@@ -110,28 +118,30 @@ fun PocketNavigation(state: ShellState, onSelectProject: (String) -> Unit) {
                         )
                     }
                 }
-                NavHost(navController, startDestination = Destination.HOME.route, Modifier.weight(1f)) {
-                    composable(Destination.HOME.route) {
-                        DashboardScreen(
-                            account = { AccountCard() },
-                            onContent = { navController.switchTo(Destination.CONTENT.route) },
-                            onMedia = { navController.switchTo(Destination.MEDIA.route) },
-                            onPublish = { navController.switchTo(Destination.CHANGES.route) },
-                            onProjects = { navController.switchTo(PROJECTS) },
-                        )
+                CompositionLocalProvider(LocalImageSelector provides imageSelector) {
+                    NavHost(navController, startDestination = Destination.HOME.route, Modifier.weight(1f)) {
+                        composable(Destination.HOME.route) {
+                            DashboardScreen(
+                                account = { AccountCard() },
+                                onContent = { navController.switchTo(Destination.CONTENT.route) },
+                                onMedia = { navController.switchTo(Destination.MEDIA.route) },
+                                onPublish = { navController.switchTo(Destination.CHANGES.route) },
+                                onProjects = { navController.switchTo(PROJECTS) },
+                            )
+                        }
+                        composable(Destination.FILES.route) {
+                            FilesScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
+                        }
+                        composable(PROJECTS) {
+                            ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
+                        }
+                        composable(Destination.CONTENT.route) {
+                            ContentScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
+                        }
+                        composable(Destination.MEDIA.route) { MediaScreen() }
+                        composable(Destination.CHANGES.route) { ChangesScreen() }
+                        composable(SETTINGS) { SettingsScreen(account = { AccountCard() }) }
                     }
-                    composable(Destination.FILES.route) {
-                        FilesScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
-                    }
-                    composable(PROJECTS) {
-                        ProjectsScreen(onOpen = { navController.switchTo(Destination.HOME.route) })
-                    }
-                    composable(Destination.CONTENT.route) {
-                        ContentScreen(editor = { project, path, onClose -> EditorScreen(project, path, onClose) })
-                    }
-                    composable(Destination.MEDIA.route) { MediaScreen() }
-                    composable(Destination.CHANGES.route) { ChangesScreen() }
-                    composable(SETTINGS) { SettingsScreen(account = { AccountCard() }) }
                 }
             }
         }

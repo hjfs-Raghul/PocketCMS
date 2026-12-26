@@ -96,8 +96,9 @@ private fun FieldInput(field: CmsField, value: Any?, references: Map<String, Lis
         }
         else -> {
             val long = field.list || field.type in listOf("text", "rich-text", "code")
+            val typed = (value as? List<*>)?.joinToString("\n") ?: value as? String ?: ""
             OutlinedTextField(
-                value = value as? String ?: "",
+                value = typed,
                 onValueChange = { onChange(it) },
                 enabled = !field.readonly,
                 label = {
@@ -114,6 +115,15 @@ private fun FieldInput(field: CmsField, value: Any?, references: Map<String, Lis
                 minLines = if (long) 3 else 1,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (field.type == "image" && !field.readonly) {
+                val label = if (field.list) "Choose images" else "Choose image"
+                LocalImageSelector.current?.invoke(label, field.list) { paths ->
+                    onChange(
+                        if (field.list) (typed.lines().filter { it.isNotBlank() } + paths).joinToString("\n")
+                        else paths.first(),
+                    )
+                }
+            }
         }
     }
 }

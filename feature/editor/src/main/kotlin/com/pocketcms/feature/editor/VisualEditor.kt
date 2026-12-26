@@ -1,12 +1,6 @@
 package com.pocketcms.feature.editor
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
+import com.pocketcms.core.designsystem.LocalImageSelector
 import androidx.compose.material3.HorizontalDivider
 import com.pocketcms.domain.usecase.prettyName
 import androidx.compose.foundation.horizontalScroll
@@ -74,12 +68,17 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
                 key(field.path) {
                     val indent = (12 * (field.path.size - 1).coerceAtLeast(0)).dp
                     val config = ui.schema?.let { fieldFor(it, field.path) }
+                    val emptyImages = config?.list == true && config.type == "image" &&
+                        field.type in listOf(FieldType.TEXT, FieldType.LOCKED) && field.value in listOf("", "null", "~")
                     val shown = field.copy(
                         label = if (config != null && field.path.last() is String) {
                             // An unlabelled field falls back to its key; make that readable.
                             if (config.label == config.name) prettyName(config.name + ".x").first else config.label
                         } else field.label,
-                        type = if (config?.type == "image" && field.type in listOf(FieldType.TEXT, FieldType.LONG_TEXT)) {
+                        listEditable = field.listEditable || emptyImages,
+                        type = if (emptyImages) {
+                            FieldType.LIST
+                        } else if (config?.type == "image" && field.type in listOf(FieldType.TEXT, FieldType.LONG_TEXT)) {
                             FieldType.IMAGE
                         } else field.type,
                     )
@@ -87,7 +86,7 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
                         val options = config?.let { it.options.ifEmpty { ui.references[it.referenceKey].orEmpty() } }.orEmpty()
                         if (config != null && !config.list && options.isNotEmpty()) {
                             SelectControl(shown, options, config.optionLabels, viewModel)
-                        } else FieldControl(shown, config?.type == "image", ui.media, ui.notice, viewModel)
+                        } else FieldControl(shown, config?.type == "image", viewModel)
                         val position = field.path.lastOrNull() as? Int
                         if (position != null && field.path.dropLast(1) in lists) {
                             TextButton(onClick = { viewModel.removeRecord(field.path.dropLast(1), position) }) {
@@ -99,19 +98,13 @@ internal fun VisualEditor(ui: EditorUi, viewModel: EditorViewModel) {
             }
             actions.forEach { action -> ActionControl(action, ui.references, ui.notice, viewModel) }
             val markdown = document.format != ContentFormat.PLAIN_TEXT
-            document.body?.let { BodyEditor(it, markdown, ui.media, ui.notice, viewModel) }
+            document.body?.let { BodyEditor(it, markdown, viewModel::setBody) }
         }
     }
 }
 
 @Composable
-private fun FieldControl(
-    field: Field,
-    isImage: Boolean,
-    media: List<String>?,
-    notice: String?,
-    viewModel: EditorViewModel,
-) {
+private fun FieldControl(field: Field, isImage: Boolean, viewModel: EditorViewModel) {
     when (field.type) {
         FieldType.GROUP -> Column(Modifier.padding(top = 8.dp)) {
             HorizontalDivider()
@@ -132,19 +125,14 @@ private fun FieldControl(
             Text(field.label)
             Switch(checked = on, onCheckedChange = { viewModel.setField(field.path, it.toString()) })
         }
-        FieldType.LIST -> ListControl(field, isImage, media, notice, viewModel)
+        FieldType.LIST -> ListControl(field, isImage, viewModel)
         FieldType.DATE -> DateControl(field, viewModel)
         FieldType.IMAGE -> {
-            var picking by rememberSaveable { mutableStateOf(false) }
             // Keyed on the value so a picked image shows in the text field.
             key(field.value) {
                 TextControl(field.label, field.value, field.type) { viewModel.setField(field.path, it) }
             }
-            TextButton(onClick = { picking = true; viewModel.loadMedia() }) { Text("Choose image") }
-            if (picking) MediaPicker(media, notice, false, viewModel, {
-                viewModel.setField(field.path, it.first())
-                picking = false
-            }) { picking = false }
+            LocalImageSelector.current?.invoke("Choose image", false) { viewModel.setField(field.path, it.first()) }
         }
         else -> TextControl(field.label, field.value, field.type) { viewModel.setField(field.path, it) }
     }
@@ -202,13 +190,7 @@ private fun DateControl(field: Field, viewModel: EditorViewModel) {
 }
 
 @Composable
-private fun ListControl(
-    field: Field,
-    isImage: Boolean,
-    media: List<String>?,
-    notice: String?,
-    viewModel: EditorViewModel,
-) {
+private fun ListControl(field: Field, isImage: Boolean, viewModel: EditorViewModel) {
     Text(field.label, style = MaterialTheme.typography.titleMedium)
     field.items.forEachIndexed { index, item ->
         TextControl("${field.label} ${index + 1}", item, FieldType.TEXT) { viewModel.setField(field.path + index, it) }
@@ -224,12 +206,9 @@ private fun ListControl(
         }
     }
     if (field.listEditable && isImage) {
-        var picking by rememberSaveable { mutableStateOf(false) }
-        TextButton(onClick = { picking = true; viewModel.loadMedia() }) { Text("Choose images") }
-        if (picking) MediaPicker(media, notice, true, viewModel, { paths ->
+        LocalImageSelector.current?.invoke("Choose images", true) { paths ->
             paths.forEach { viewModel.addItem(field.path, it) }
-            picking = false
-        }) { picking = false }
+        }
     }
     if (field.listEditable) {
         var added by remember { mutableStateOf("") }
@@ -250,19 +229,12 @@ private fun ListControl(
 }
 
 @Composable
-private fun BodyEditor(
-    body: String,
-    markdown: Boolean,
-    media: List<String>?,
-    notice: String?,
-    viewModel: EditorViewModel,
-) {
-    var picking by rememberSaveable { mutableStateOf(false) }
+private fun BodyEditor(body: String, markdown: Boolean, onChange: (String) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(body)) }
     fun push(next: TextFieldValue) {
         val changed = next.text != value.text
         value = next
-        if (changed) viewModel.setBody(next.text)
+        if (changed) onChange(next.text)
     }
     /** Wraps the selection, or places the cursor between the markers. */
     fun wrap(before: String, after: String) {
@@ -284,74 +256,13 @@ private fun BodyEditor(
         TextButton(onClick = { prefixLine("## ") }) { Text("Heading") }
         TextButton(onClick = { prefixLine("- ") }) { Text("List") }
         TextButton(onClick = { wrap("[", "](url)") }) { Text("Link") }
-        TextButton(onClick = { picking = true; viewModel.loadMedia() }) { Text("Image") }
+        LocalImageSelector.current?.invoke("Image", false) { wrap("![", "](${it.first()})") }
     }
-    if (picking) MediaPicker(media, notice, false, viewModel, {
-        wrap("![", "](${it.first()})")
-        picking = false
-    }) { picking = false }
     OutlinedTextField(
         value = value,
         onValueChange = ::push,
         minLines = 10,
         modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-/** Files come from the phone's file selector, or from images already on the site. */
-@Composable
-private fun MediaPicker(
-    media: List<String>?,
-    notice: String?,
-    multiple: Boolean,
-    viewModel: EditorViewModel,
-    onPick: (List<String>) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    var adding by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(listOf<String>()) }
-    fun upload(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        adding = true
-        viewModel.uploadImages(context, uris) { paths ->
-            adding = false
-            if (paths.isNotEmpty()) onPick(paths)
-        }
-    }
-    val one = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { upload(listOfNotNull(it)) }
-    val many = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { upload(it) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (multiple) "Choose images" else "Choose image") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Button(
-                    onClick = { if (multiple) many.launch("image/*") else one.launch("image/*") },
-                    enabled = !adding,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (adding) "Adding…" else "Browse phone") }
-                notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text("Already on the site", style = MaterialTheme.typography.titleMedium)
-                when {
-                    media == null -> Text("Loading…")
-                    media.isEmpty() -> Text("No images yet.")
-                    else -> media.forEach { path ->
-                        if (multiple) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = path in selected,
-                                onCheckedChange = { selected = if (it) selected + path else selected - path },
-                            )
-                            Text(path)
-                        } else TextButton(onClick = { onPick(listOf(path)) }) { Text(path) }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (multiple) TextButton(onClick = { onPick(selected) }, enabled = selected.isNotEmpty()) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
